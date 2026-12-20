@@ -73,6 +73,11 @@
                             onclick="renderDashboard('tomorrow')">Tomorrow</button>
                         <button class="tab-btn" id="tab-week" onclick="renderDashboard('week')">Week</button>
                         <button class="tab-btn" id="tab-notes" onclick="renderNotesTab()">Notes</button>
+                        <div id="dashboard-scope" class="scope-switch" role="group" aria-label="Show tasks from">
+                            <button class="scope-btn active" data-scope="all" onclick="setDashboardScope('all')" title="All tasks">All <span class="scope-count"></span></button>
+                            <button class="scope-btn" data-scope="personal" onclick="setDashboardScope('personal')" title="Personal, D Agenda, Apps…">Personal <span class="scope-count"></span></button>
+                            <button class="scope-btn" data-scope="cbf" onclick="setDashboardScope('cbf')" title="CBF, CBF Projects, CBF Cursos, or task type CBF">CBF <span class="scope-count"></span></button>
+                        </div>
                     </div>
                 </div>
 

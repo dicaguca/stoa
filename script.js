@@ -33,6 +33,18 @@ let activeNoteId = null;
 let noteSaveTimer = null;
 let activeDashboardTab = 'day';
 
+// --- HOME SCOPE (All / Personal / CBF) ---
+// One-click switch on the Home tabs. Display only: it never changes task data.
+// Keep isTaskCBF in step with isStoaTaskCBF in Stru/sync.js.
+const DASHBOARD_SCOPE_STORAGE_KEY = 'stoa:dashboardScope';
+const DASHBOARD_SCOPES = ['all', 'personal', 'cbf'];
+let dashboardScope = (() => {
+    try {
+        const saved = localStorage.getItem(DASHBOARD_SCOPE_STORAGE_KEY);
+        return DASHBOARD_SCOPES.includes(saved) ? saved : 'all';
+    } catch { return 'all'; }
+})();
+
 const RECURRENCE_WEEKDAY_ORDER = ['1', '2', '3', '4', '5', '6', '0'];
 const RECURRENCE_WEEKDAY_SHORT = {
     '0': 'Sun',
@@ -592,6 +604,19 @@ function setupSidebarResize() {
 }
 
 function setupEventListeners() {
+    // Home scope shortcuts: 1 = All, 2 = Personal, 3 = CBF.
+    document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+        const scope = { '1': 'all', '2': 'personal', '3': 'cbf' }[e.key];
+        if (!scope) return;
+        if (appData.activeListId !== 'dashboard' || activeDashboardTab === 'notes') return;
+        const target = e.target;
+        if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+        if (document.querySelector('.modal:not(.hidden), .modal-overlay:not(.hidden)')) return;
+        e.preventDefault();
+        setDashboardScope(scope);
+    });
+
     document.getElementById('add-task-btn').addEventListener('click', addTask);
     document.getElementById('new-task-input').addEventListener('keypress', (e) => {
         if (e.key === 'Enter') addTask();
@@ -2538,6 +2563,9 @@ function createTaskRow(task) {
 
     taskDiv.className = `task-item ${isDone ? 'task-completed' : ''} ${isBulkSelected ? 'task-selected' : ''}`;
     taskDiv.setAttribute('data-id', task.id);
+    if (appData.activeListId === 'dashboard' && dashboardScope === 'all' && isTaskCBF(task)) {
+        taskDiv.classList.add('task-cbf');
+    }
 
     const dateText = formatDate(task.dueDate);
 
@@ -2914,6 +2942,8 @@ function toggleBulkSelectForSection(sectionKey) {
             t => t.dueDate === dateStr && t.status !== 'Done'
         );
     }
+
+    tasksInSection = tasksInSection.filter(matchesDashboardScope);
 
     if (tasksInSection.length === 0) return;
 
@@ -3424,6 +3454,7 @@ function renderNotesTab() {
     document.getElementById('tab-tomorrow').classList.remove('active');
     document.getElementById('tab-week').classList.remove('active');
     document.getElementById('tab-notes').classList.add('active');
+    document.getElementById('dashboard-scope')?.classList.add('hidden');
 
     renderNotesList();
     if (activeNoteId) selectNote(activeNoteId);
@@ -3594,6 +3625,70 @@ function showDashboard() {
     renderDashboard('day');
 }
 
+function startsWithCBF(name) {
+    return typeof name === 'string' && name.trim().toLowerCase().startsWith('cbf');
+}
+
+// A task is CBF if its type is CBF, its list's name starts with "CBF", or its
+// list sits in a folder whose name starts with "CBF" (CBF, CBF Projects, CBF Cursos…).
+function isTaskCBF(task) {
+    if (task.taskType === 'CBF') return true;
+    const list = appData.lists.find(l => l.id === task.listId);
+    if (!list) return false;
+    if (startsWithCBF(list.name)) return true;
+    if (list.folderId) {
+        const folder = (appData.folders || []).find(f => f.id === list.folderId);
+        if (folder && startsWithCBF(folder.name)) return true;
+    }
+    return false;
+}
+
+function matchesScope(task, scope) {
+    if (scope === 'cbf') return isTaskCBF(task);
+    if (scope === 'personal') return !isTaskCBF(task);
+    return true;
+}
+
+function matchesDashboardScope(task) {
+    return matchesScope(task, dashboardScope);
+}
+
+function setDashboardScope(scope) {
+    if (!DASHBOARD_SCOPES.includes(scope)) return;
+    dashboardScope = scope;
+    try { localStorage.setItem(DASHBOARD_SCOPE_STORAGE_KEY, scope); } catch {}
+    if (appData.activeListId === 'dashboard' && activeDashboardTab !== 'notes') {
+        renderDashboard(activeDashboardTab);
+    }
+}
+
+// Tasks a Home view covers, before the scope switch is applied.
+function getDashboardViewTasks(viewType, todayStr, tomorrowStr) {
+    const open = appData.tasks.filter(t => t.status !== 'Done' && t.dueDate && matchesTaskSearch(t));
+    if (viewType === 'day') return open.filter(t => t.dueDate <= todayStr);
+    if (viewType === 'tomorrow') return open.filter(t => t.dueDate === tomorrowStr);
+    const weekEnd = new Date(todayStr + 'T00:00:00');
+    weekEnd.setDate(weekEnd.getDate() + 6);
+    const weekEndStr = formatDateInputValue(weekEnd);
+    return open.filter(t => t.dueDate >= todayStr && t.dueDate <= weekEndStr);
+}
+
+function renderDashboardScope(viewTasks) {
+    const el = document.getElementById('dashboard-scope');
+    if (!el) return;
+    el.classList.remove('hidden');
+    const cbfCount = viewTasks.filter(isTaskCBF).length;
+    const counts = { all: viewTasks.length, personal: viewTasks.length - cbfCount, cbf: cbfCount };
+    el.querySelectorAll('.scope-btn').forEach(btn => {
+        const scope = btn.dataset.scope;
+        const isActive = scope === dashboardScope;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        const countEl = btn.querySelector('.scope-count');
+        if (countEl) countEl.textContent = counts[scope];
+    });
+}
+
 function renderDashboard(viewType) {
     flushNoteSave();
     activeDashboardTab = viewType;
@@ -3622,17 +3717,21 @@ function renderDashboard(viewType) {
         String(tomorrowDate.getMonth() + 1).padStart(2, '0') + '-' +
         String(tomorrowDate.getDate()).padStart(2, '0');
 
+    renderDashboardScope(getDashboardViewTasks(viewType, todayStr, tomorrowStr));
+
     if (viewType === 'day') {
         const overdue = appData.tasks.filter(
             t => t.dueDate &&
                  new Date(t.dueDate + 'T00:00:00') < todayDate &&
                  t.status !== 'Done' &&
-                 matchesTaskSearch(t)
+                 matchesTaskSearch(t) &&
+                 matchesDashboardScope(t)
         );
         const dueToday = appData.tasks.filter(
             t => t.dueDate === todayStr &&
                  t.status !== 'Done' &&
-                 matchesTaskSearch(t)
+                 matchesTaskSearch(t) &&
+                 matchesDashboardScope(t)
         );
 
 renderDashboardSection(container, 'Overdue', overdue, true, 'overdue');
@@ -3641,7 +3740,8 @@ renderDashboardSection(container, 'Today', dueToday, false, 'day:' + todayStr);
         const dueTomorrow = appData.tasks.filter(
             t => t.dueDate === tomorrowStr &&
                  t.status !== 'Done' &&
-                 matchesTaskSearch(t)
+                 matchesTaskSearch(t) &&
+                 matchesDashboardScope(t)
         );
 
         renderDashboardSection(container, 'Tomorrow', dueTomorrow, false, 'day:' + tomorrowStr);
@@ -3735,7 +3835,8 @@ function renderWeekView(container, startDate) {
         const dayTasks = appData.tasks.filter(
             t => t.dueDate === dateString &&
                  t.status !== 'Done' &&
-                 matchesTaskSearch(t)
+                 matchesTaskSearch(t) &&
+                 matchesDashboardScope(t)
         );
 
         // Label for that day

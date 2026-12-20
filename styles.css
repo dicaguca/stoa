@@ -23,6 +23,9 @@
     --prio-could: #81b1ff;
     --prio-get: #6ddab5;
     --prio-wont: #677684;
+
+    /* AREA COLORS */
+    --cbf: #3aa776;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -445,6 +448,61 @@ body.sidebar-resizing {
 .tab-btn.active {
     color: var(--primary);
     border-bottom: 2px solid var(--primary);
+}
+
+/* Home scope switch: All / Personal / CBF */
+.scope-switch {
+    display: flex;
+    align-items: center;
+    align-self: center;
+    gap: 2px;
+    padding: 3px;
+    margin-left: 8px;
+    background: #f3f4f8;
+    border-radius: 999px;
+}
+
+.scope-switch.hidden {
+    display: none;
+}
+
+.scope-btn {
+    background: none;
+    border: none;
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    color: #8a909c;
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+    white-space: nowrap;
+}
+
+.scope-btn:hover {
+    color: #2a2e34;
+}
+
+.scope-btn.active {
+    background: white;
+    color: var(--primary);
+    box-shadow: 0 1px 3px rgba(42, 46, 52, 0.12);
+}
+
+.scope-btn[data-scope="cbf"].active {
+    color: var(--cbf);
+}
+
+.scope-count {
+    margin-left: 3px;
+    font-weight: 600;
+    opacity: 0.65;
+}
+
+/* CBF tasks on Home "All": thin leaf-green stripe on the left edge */
+.task-item.task-cbf {
+    box-shadow: inset 3px 0 0 var(--cbf);
 }
 
 .task-input-wrapper {
