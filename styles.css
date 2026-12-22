@@ -2168,6 +2168,155 @@ body.sidebar-resizing {
     margin-bottom: 5px;
 }
 
+/* Note card: title row with a pin button that appears on hover */
+.note-card-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.note-card-top .note-card-title {
+    flex: 1;
+    min-width: 0;
+}
+
+.note-pin-btn {
+    flex-shrink: 0;
+    border: none;
+    background: none;
+    padding: 2px 4px;
+    margin-bottom: 3px;
+    font-size: 11px;
+    color: #b5b9c2;
+    cursor: pointer;
+    border-radius: 4px;
+    opacity: 0;
+    transform: rotate(30deg);
+    transition: opacity 0.15s, color 0.15s;
+}
+
+.note-card:hover .note-pin-btn {
+    opacity: 1;
+}
+
+.note-pin-btn:hover {
+    color: var(--primary);
+}
+
+.note-card.is-pinned .note-pin-btn {
+    color: var(--primary);
+    transform: none;
+}
+
+/* Note sections: Pinned, each notes folder, No folder */
+.note-section {
+    margin-bottom: 6px;
+}
+
+.note-section-header {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 8px 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #6b717d;
+    border-radius: 6px;
+    user-select: none;
+}
+
+.note-section-header.collapsible {
+    cursor: pointer;
+}
+
+.note-section-header.collapsible:hover {
+    background: #f0f0f3;
+    color: #2a2e34;
+}
+
+.note-section-header.folder-draggable {
+    cursor: grab;
+}
+
+.note-section-header.notes-dragging {
+    opacity: 0.4;
+}
+
+.note-section-header.notes-drag-over {
+    outline: 2px dashed var(--primary);
+    outline-offset: -2px;
+}
+
+.note-section-chevron {
+    width: 10px;
+    font-size: 9px;
+}
+
+.note-section-icon {
+    font-size: 10px;
+    color: var(--primary);
+    opacity: 0.75;
+}
+
+.note-section-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.note-section-count {
+    font-weight: 600;
+    opacity: 0.7;
+}
+
+.note-section-actions {
+    display: none;
+    gap: 2px;
+    margin-left: auto;
+}
+
+.note-section-header:hover .note-section-actions {
+    display: flex;
+}
+
+.note-section-actions button {
+    border: none;
+    background: none;
+    padding: 2px 5px;
+    font-size: 10px;
+    color: #9aa0ab;
+    cursor: pointer;
+    border-radius: 4px;
+}
+
+.note-section-actions button:hover {
+    color: var(--primary);
+    background: rgba(123, 104, 238, 0.1);
+}
+
+.note-section-empty {
+    padding: 4px 12px 8px 25px;
+    font-size: 12px;
+    color: #b5b9c2;
+    font-style: italic;
+}
+
+/* Editor header: pin toggle */
+.note-pin-toggle i {
+    color: #b5b9c2;
+    transform: rotate(30deg);
+}
+
+.note-pin-toggle.active {
+    border-color: rgba(123, 104, 238, 0.4);
+}
+
+.note-pin-toggle.active i {
+    color: var(--primary);
+    transform: none;
+}
+
 .note-folder-badge {
     display: inline-block;
     font-size: 10px;
@@ -2303,7 +2452,7 @@ body.sidebar-resizing {
     padding: 20px 32px;
     overflow-y: auto;
     outline: none;
-    font-size: 14px;
+    font-size: 15px;
     line-height: 1.75;
     color: #2a2e34;
     font-family: 'Nunito', sans-serif;

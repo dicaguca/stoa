@@ -28,6 +28,7 @@ let recurrenceDraft = createDefaultRecurrence();
 let sidebarDrag = null;
 let sidebarEditMode = false;
 let notesDrag = null;
+let noteFolderDrag = null;
 let notesEditMode = false;
 let activeNoteId = null;
 let noteSaveTimer = null;
@@ -879,6 +880,7 @@ function getDefaultAppData() {
         activeListId: 'dashboard',
         tasks: [],
         notes: [],
+        noteFolders: [],
         trash: []
     };
 }
@@ -957,6 +959,9 @@ function normalizeImportedData(data) {
         ? data.tasks.map(task => normalizeTask(task))
         : [];
     normalized.notes = Array.isArray(data.notes) ? data.notes : [];
+    normalized.noteFolders = Array.isArray(data.noteFolders)
+        ? data.noteFolders.filter(f => f && typeof f.id === 'string' && typeof f.name === 'string')
+        : [];
     normalized.trash = Array.isArray(data.trash) ? data.trash : [];
 
     if (data.activeListId === 'dashboard') {
@@ -2037,6 +2042,7 @@ function saveChecklistModal() {
 
 function switchList(listId) {
     appData.activeListId = listId;
+    setSearchPlaceholder('Search tasks...');
     
     flushNoteSave();
     // UI Updates: Show task input, hide dashboard tabs
@@ -3160,6 +3166,7 @@ async function loadData() {
     appData = await loadAppData();
     if (!appData.trash) appData.trash = [];
     if (!appData.notes) appData.notes = [];
+    if (!appData.noteFolders) appData.noteFolders = [];
     cleanupTrash();
 }
 
@@ -3399,6 +3406,264 @@ function handleSidebarDrop(e, type, id) {
     sidebarDrag = null;
 }
 
+// --- NOTE FOLDERS, PINNING & SEARCH ---
+// appData.noteFolders: [{ id, name, collapsed }] — folders that exist only for notes.
+// note.noteFolderId: the note folder it lives in (null = No folder).
+// note.pinned: shown in the Pinned section at the top, whatever its folder.
+// note.folderId is a separate thing: the sidebar-folder tag (PERSONAL, APPS…).
+
+function getNoteFolders() {
+    if (!Array.isArray(appData.noteFolders)) appData.noteFolders = [];
+    return appData.noteFolders;
+}
+
+// The note's folder id, or null when it has none or its folder was deleted.
+function getNoteFolderId(note) {
+    const id = note.noteFolderId;
+    return id && getNoteFolders().some(f => f.id === id) ? id : null;
+}
+
+function getNotePlainText(note) {
+    const html = (note.content || '').replace(/<(\/(p|div|h[1-6]|li)|br\s*\/?)>/gi, ' $&');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
+function matchesNoteSearch(note, plain, query) {
+    if (!query) return true;
+    return (note.title || '').toLowerCase().includes(query) || plain.toLowerCase().includes(query);
+}
+
+function renderNoteCard(note, plain) {
+    const tag = note.folderId ? (appData.folders || []).find(f => f.id === note.folderId) : null;
+    const preview = plain.slice(0, 90);
+    const isActive = note.id === activeNoteId ? 'active' : '';
+    const editAttrs = notesEditMode
+        ? `draggable="true" ondragstart="handleNotesDragStart(event,'${note.id}')" ondragend="handleNotesDragEnd(event)"`
+        : `onclick="selectNote('${note.id}')"`;
+    return `
+        <div class="note-card ${isActive} ${notesEditMode ? 'notes-edit-mode' : ''} ${note.pinned ? 'is-pinned' : ''}"
+             ${editAttrs}
+             ondragover="handleNotesDragOver(event,'${note.id}')"
+             ondragleave="handleNotesDragLeave(event)"
+             ondrop="handleNotesDrop(event,'${note.id}')">
+            <div class="note-card-top">
+                <div class="note-card-title">${escapeHtml(note.title || 'Untitled')}</div>
+                <button class="note-pin-btn" onclick="event.stopPropagation(); toggleNotePinned('${note.id}')"
+                        title="${note.pinned ? 'Unpin' : 'Pin to top'}">
+                    <i class="fa-solid fa-thumbtack"></i>
+                </button>
+            </div>
+            ${preview ? `<div class="note-card-preview">${escapeHtml(preview)}</div>` : ''}
+            ${tag ? `<span class="note-folder-badge">${escapeHtml(tag.name)}</span>` : ''}
+        </div>`;
+}
+
+// sectionId: 'pinned', a note folder id, or '' for No folder.
+function renderNoteSectionHeader(sectionId, label, count, { collapsible, collapsed, folder }) {
+    const chevron = collapsible
+        ? `<i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'} note-section-chevron"></i>`
+        : '';
+    const icon = sectionId === 'pinned'
+        ? '<i class="fa-solid fa-thumbtack note-section-icon"></i>'
+        : folder ? '<i class="fa-solid fa-folder note-section-icon"></i>' : '';
+    const actions = folder
+        ? `<span class="note-section-actions">
+               <button onclick="event.stopPropagation(); createNote('${folder.id}')" title="New note in this folder"><i class="fa-solid fa-plus"></i></button>
+               <button onclick="event.stopPropagation(); renameNoteFolder('${folder.id}')" title="Rename folder"><i class="fa-solid fa-pen"></i></button>
+               <button onclick="event.stopPropagation(); deleteNoteFolder('${folder.id}')" title="Delete folder"><i class="fa-solid fa-trash"></i></button>
+           </span>`
+        : '';
+    const dragAttrs = folder && notesEditMode
+        ? `draggable="true" ondragstart="handleNoteFolderDragStart(event,'${folder.id}')" ondragend="handleNoteFolderDragEnd(event)"`
+        : '';
+    return `
+        <div class="note-section-header ${collapsible ? 'collapsible' : ''} ${dragAttrs ? 'folder-draggable' : ''}"
+             ${collapsible ? `onclick="toggleNoteFolderCollapsed('${sectionId}')"` : ''}
+             ${dragAttrs}
+             ondragover="handleNoteSectionDragOver(event,'${sectionId}')"
+             ondragleave="handleNotesDragLeave(event)"
+             ondrop="handleNoteSectionDrop(event,'${sectionId}')">
+            ${chevron}${icon}
+            <span class="note-section-name">${escapeHtml(label)}</span>
+            <span class="note-section-count">${count}</span>
+            ${actions}
+        </div>`;
+}
+
+function renderNotesList() {
+    const listEl = document.getElementById('notes-list');
+    if (!listEl) return;
+    const notes = appData.notes || [];
+    const folders = getNoteFolders();
+    const query = getSearchQuery();
+
+    if (notes.length === 0 && folders.length === 0) {
+        listEl.innerHTML = '<div class="notes-list-empty">No notes yet</div>';
+        return;
+    }
+
+    const entries = notes
+        .map(note => ({ note, plain: getNotePlainText(note) }))
+        .filter(({ note, plain }) => matchesNoteSearch(note, plain, query));
+
+    if (query && entries.length === 0) {
+        listEl.innerHTML = '<div class="notes-list-empty">No notes match your search</div>';
+        return;
+    }
+
+    const cards = list => list.map(({ note, plain }) => renderNoteCard(note, plain)).join('');
+    let html = '';
+
+    const pinned = entries.filter(e => e.note.pinned);
+    if (pinned.length) {
+        html += `<div class="note-section">${renderNoteSectionHeader('pinned', 'Pinned', pinned.length, {})}${cards(pinned)}</div>`;
+    }
+
+    const unpinned = entries.filter(e => !e.note.pinned);
+    folders.forEach(folder => {
+        const inFolder = unpinned.filter(e => getNoteFolderId(e.note) === folder.id);
+        if (query && inFolder.length === 0) return;
+        const collapsed = !query && !!folder.collapsed;
+        html += `<div class="note-section">
+            ${renderNoteSectionHeader(folder.id, folder.name, inFolder.length, { collapsible: true, collapsed, folder })}
+            ${collapsed ? '' : (inFolder.length ? cards(inFolder) : '<div class="note-section-empty">Empty</div>')}
+        </div>`;
+    });
+
+    const unfiled = unpinned.filter(e => !getNoteFolderId(e.note));
+    if (unfiled.length) {
+        // With no note folders yet, unfiled notes list without a header, as before.
+        html += folders.length
+            ? `<div class="note-section">${renderNoteSectionHeader('', 'No folder', unfiled.length, {})}${cards(unfiled)}</div>`
+            : cards(unfiled);
+    }
+
+    listEl.innerHTML = html;
+}
+
+function toggleNotePinned(id) {
+    const note = (appData.notes || []).find(n => n.id === id);
+    if (!note) return;
+    if (id === activeNoteId) flushNoteSave();
+    note.pinned = !note.pinned;
+    saveData();
+    renderNotesList();
+    if (id === activeNoteId) syncNoteEditorMeta(note);
+}
+
+function toggleNoteFolderCollapsed(folderId) {
+    const folder = getNoteFolders().find(f => f.id === folderId);
+    if (!folder || getSearchQuery()) return;
+    folder.collapsed = !folder.collapsed;
+    saveData();
+    renderNotesList();
+}
+
+async function createNoteFolder() {
+    const name = await showPromptModal({
+        title: 'New Notes Folder',
+        inputPlaceholder: 'Folder name',
+        confirmText: 'Create'
+    });
+    if (!name || !name.trim()) return null;
+    const folder = { id: 'nf' + Date.now(), name: name.trim(), collapsed: false };
+    getNoteFolders().push(folder);
+    saveData();
+    renderNotesList();
+    return folder;
+}
+
+async function renameNoteFolder(folderId) {
+    const folder = getNoteFolders().find(f => f.id === folderId);
+    if (!folder) return;
+    const name = await showPromptModal({
+        title: 'Rename Folder',
+        initialValue: folder.name,
+        confirmText: 'Save'
+    });
+    if (!name || !name.trim()) return;
+    folder.name = name.trim();
+    saveData();
+    renderNotesList();
+    const active = (appData.notes || []).find(n => n.id === activeNoteId);
+    if (active) syncNoteEditorMeta(active);
+}
+
+async function deleteNoteFolder(folderId) {
+    const folder = getNoteFolders().find(f => f.id === folderId);
+    if (!folder) return;
+    const inside = (appData.notes || []).filter(n => getNoteFolderId(n) === folderId);
+    const confirmed = await showConfirmModal({
+        title: 'Delete Folder',
+        message: inside.length
+            ? `Delete “${folder.name}”? Its ${inside.length} note${inside.length === 1 ? '' : 's'} will move to No folder; no notes are deleted.`
+            : `Delete the empty folder “${folder.name}”?`,
+        confirmText: 'Delete'
+    });
+    if (!confirmed) return;
+    inside.forEach(n => { n.noteFolderId = null; });
+    appData.noteFolders = getNoteFolders().filter(f => f.id !== folderId);
+    saveData();
+    renderNotesList();
+    const active = (appData.notes || []).find(n => n.id === activeNoteId);
+    if (active) syncNoteEditorMeta(active);
+}
+
+async function moveActiveNoteToFolder() {
+    const note = (appData.notes || []).find(n => n.id === activeNoteId);
+    if (!note) return;
+    flushNoteSave();
+    const NEW_FOLDER = '__new_folder__';
+    const chosen = await showPickerModal({
+        title: 'Move to Folder',
+        items: [
+            ...getNoteFolders().map(f => ({ id: f.id, name: f.name, icon: 'folder' })),
+            { id: NEW_FOLDER, name: 'New folder…', icon: 'folder-plus' }
+        ],
+        allowNone: true,
+        noneLabel: 'No folder'
+    });
+    if (chosen === undefined) return;
+    let folderId = chosen;
+    if (chosen === NEW_FOLDER) {
+        const folder = await createNoteFolder();
+        if (!folder) return;
+        folderId = folder.id;
+    }
+    note.noteFolderId = folderId;
+    if (folderId) {
+        const folder = getNoteFolders().find(f => f.id === folderId);
+        if (folder) folder.collapsed = false;
+    }
+    note.updatedAt = new Date().toISOString();
+    saveData();
+    renderNotesList();
+    syncNoteEditorMeta(note);
+}
+
+// Pin button and folder button in the editor header.
+function syncNoteEditorMeta(note) {
+    const pinBtn = document.getElementById('note-pin-btn');
+    if (pinBtn) {
+        pinBtn.classList.toggle('active', !!note.pinned);
+        pinBtn.title = note.pinned ? 'Unpin' : 'Pin to top';
+    }
+    const label = document.getElementById('note-notefolder-label');
+    if (label) {
+        const folder = getNoteFolders().find(f => f.id === getNoteFolderId(note));
+        label.textContent = folder ? folder.name : 'No folder';
+    }
+}
+
+function toggleActiveNotePinned() {
+    if (activeNoteId) toggleNotePinned(activeNoteId);
+}
+
+// --- NOTES DRAG & DROP (edit mode) ---
+// Dropping on a card puts the note just there, in that card's section.
+// Dropping on a section header moves the note into that section.
+
 function handleNotesDragStart(e, id) {
     notesDrag = id;
     e.dataTransfer.effectAllowed = 'move';
@@ -3411,14 +3676,59 @@ function handleNotesDragEnd(e) {
 }
 
 function handleNotesDragOver(e, id) {
-    if (!notesDrag || notesDrag === id) return;
+    if (noteFolderDrag || !notesDrag || notesDrag === id) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.classList.add('notes-drag-over');
 }
 
+function handleNoteSectionDragOver(e, sectionId) {
+    if (noteFolderDrag) {
+        // Folders can only be dropped on another folder's header.
+        if (!sectionId || sectionId === 'pinned' || sectionId === noteFolderDrag) return;
+    } else if (!notesDrag) {
+        return;
+    }
+    e.preventDefault();
+    e.currentTarget.classList.add('notes-drag-over');
+}
+
+function handleNoteFolderDragStart(e, folderId) {
+    e.stopPropagation();
+    noteFolderDrag = folderId;
+    notesDrag = null;
+    e.dataTransfer.effectAllowed = 'move';
+    e.currentTarget.classList.add('notes-dragging');
+}
+
+function handleNoteFolderDragEnd(e) {
+    e.currentTarget.classList.remove('notes-dragging');
+    noteFolderDrag = null;
+}
+
+// Put the dragged folder where the target folder is (above it when moving up, below when moving down).
+function reorderNoteFolder(draggedId, targetId) {
+    const folders = getNoteFolders();
+    const fromIdx = folders.findIndex(f => f.id === draggedId);
+    const toIdx = folders.findIndex(f => f.id === targetId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+    const [item] = folders.splice(fromIdx, 1);
+    folders.splice(toIdx, 0, item);
+    saveData();
+    renderNotesList();
+}
+
 function handleNotesDragLeave(e) {
     e.currentTarget.classList.remove('notes-drag-over');
+}
+
+function moveNoteToSection(note, sectionId) {
+    if (sectionId === 'pinned') {
+        note.pinned = true;
+    } else {
+        note.pinned = false;
+        note.noteFolderId = sectionId || null;
+    }
 }
 
 function handleNotesDrop(e, id) {
@@ -3430,13 +3740,38 @@ function handleNotesDrop(e, id) {
     const fromIdx = notes.findIndex(n => n.id === notesDrag);
     const toIdx = notes.findIndex(n => n.id === id);
     if (fromIdx !== -1 && toIdx !== -1) {
+        const target = notes[toIdx];
         const [item] = notes.splice(fromIdx, 1);
+        moveNoteToSection(item, target.pinned ? 'pinned' : (getNoteFolderId(target) || ''));
         notes.splice(toIdx, 0, item);
         appData.notes = notes;
         saveData();
         renderNotesList();
+        if (item.id === activeNoteId) syncNoteEditorMeta(item);
     }
     notesDrag = null;
+}
+
+function handleNoteSectionDrop(e, sectionId) {
+    e.preventDefault();
+    e.currentTarget.classList.remove('notes-drag-over');
+    if (noteFolderDrag) {
+        const dragged = noteFolderDrag;
+        noteFolderDrag = null;
+        if (sectionId && sectionId !== 'pinned') reorderNoteFolder(dragged, sectionId);
+        return;
+    }
+    const note = notesDrag && (appData.notes || []).find(n => n.id === notesDrag);
+    notesDrag = null;
+    if (!note) return;
+    moveNoteToSection(note, sectionId);
+    if (sectionId && sectionId !== 'pinned') {
+        const folder = getNoteFolders().find(f => f.id === sectionId);
+        if (folder) folder.collapsed = false;
+    }
+    saveData();
+    renderNotesList();
+    if (note.id === activeNoteId) syncNoteEditorMeta(note);
 }
 
 // --- DASHBOARD LOGIC ---
@@ -3455,40 +3790,10 @@ function renderNotesTab() {
     document.getElementById('tab-week').classList.remove('active');
     document.getElementById('tab-notes').classList.add('active');
     document.getElementById('dashboard-scope')?.classList.add('hidden');
+    setSearchPlaceholder('Search notes...');
 
     renderNotesList();
     if (activeNoteId) selectNote(activeNoteId);
-}
-
-function renderNotesList() {
-    const listEl = document.getElementById('notes-list');
-    if (!listEl) return;
-    const notes = appData.notes || [];
-
-    if (notes.length === 0) {
-        listEl.innerHTML = '<div class="notes-list-empty">No notes yet</div>';
-        return;
-    }
-
-    listEl.innerHTML = notes.map(note => {
-        const folder = note.folderId ? (appData.folders || []).find(f => f.id === note.folderId) : null;
-        const plain = (note.content || '').replace(/<[^>]+>/g, '').trim();
-        const preview = plain.slice(0, 90);
-        const isActive = note.id === activeNoteId ? 'active' : '';
-        const editAttrs = notesEditMode
-            ? `draggable="true" ondragstart="handleNotesDragStart(event,'${note.id}')" ondragend="handleNotesDragEnd(event)"`
-            : `onclick="selectNote('${note.id}')"`;
-        return `
-            <div class="note-card ${isActive} ${notesEditMode ? 'notes-edit-mode' : ''}"
-                 ${editAttrs}
-                 ondragover="handleNotesDragOver(event,'${note.id}')"
-                 ondragleave="handleNotesDragLeave(event)"
-                 ondrop="handleNotesDrop(event,'${note.id}')">
-                <div class="note-card-title">${note.title || 'Untitled'}</div>
-                ${preview ? `<div class="note-card-preview">${preview}</div>` : ''}
-                ${folder ? `<span class="note-folder-badge">${folder.name}</span>` : ''}
-            </div>`;
-    }).join('');
 }
 
 function selectNote(id) {
@@ -3506,10 +3811,11 @@ function selectNote(id) {
     document.getElementById('note-content').innerHTML = note.content || '';
 
     const folder = note.folderId ? (appData.folders || []).find(f => f.id === note.folderId) : null;
-    document.getElementById('note-folder-label').textContent = folder ? folder.name : 'No folder';
+    document.getElementById('note-folder-label').textContent = folder ? folder.name : 'No tag';
+    syncNoteEditorMeta(note);
 }
 
-function createNote() {
+function createNote(noteFolderId = null) {
     flushNoteSave();
     if (!appData.notes) appData.notes = [];
     const note = {
@@ -3517,10 +3823,14 @@ function createNote() {
         title: '',
         content: '',
         folderId: null,
+        noteFolderId: noteFolderId || null,
+        pinned: false,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
     };
     appData.notes.unshift(note);
+    const targetFolder = getNoteFolders().find(f => f.id === note.noteFolderId);
+    if (targetFolder) targetFolder.collapsed = false;
     saveData();
     activeNoteId = note.id;
     renderNotesList();
@@ -3528,7 +3838,8 @@ function createNote() {
     document.getElementById('notes-editor').classList.remove('hidden');
     document.getElementById('note-title-input').value = '';
     document.getElementById('note-content').innerHTML = '';
-    document.getElementById('note-folder-label').textContent = 'No folder';
+    document.getElementById('note-folder-label').textContent = 'No tag';
+    syncNoteEditorMeta(note);
     document.getElementById('note-title-input').focus();
 }
 
@@ -3566,7 +3877,7 @@ async function changeNoteFolder() {
         title: 'Assign Folder Label',
         items: appData.folders.map(f => ({ id: f.id, name: f.name, icon: 'folder' })),
         allowNone: true,
-        noneLabel: 'No folder label'
+        noneLabel: 'No tag'
     });
 
     if (chosen === undefined) return;
@@ -3574,7 +3885,7 @@ async function changeNoteFolder() {
     note.updatedAt = new Date().toISOString();
     saveData();
     const folder = chosen ? (appData.folders || []).find(f => f.id === chosen) : null;
-    document.getElementById('note-folder-label').textContent = folder ? folder.name : 'No folder';
+    document.getElementById('note-folder-label').textContent = folder ? folder.name : 'No tag';
     renderNotesList();
 }
 
@@ -3689,8 +4000,14 @@ function renderDashboardScope(viewTasks) {
     });
 }
 
+function setSearchPlaceholder(text) {
+    const input = document.getElementById('global-search');
+    if (input) input.placeholder = text;
+}
+
 function renderDashboard(viewType) {
     flushNoteSave();
+    setSearchPlaceholder('Search tasks...');
     activeDashboardTab = viewType;
 
     document.getElementById('tasks-container').classList.remove('hidden');

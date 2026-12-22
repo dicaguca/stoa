@@ -158,7 +158,10 @@
                         <button class="btn-primary notes-new-btn" onclick="createNote()">
                             <i class="fa-solid fa-plus"></i> New Note
                         </button>
-                        <button class="notes-edit-btn" id="notes-edit-btn" onclick="toggleNotesEditMode()" title="Reorder notes">
+                        <button class="notes-edit-btn" onclick="createNoteFolder()" title="New folder">
+                            <i class="fa-solid fa-folder-plus"></i>
+                        </button>
+                        <button class="notes-edit-btn" id="notes-edit-btn" onclick="toggleNotesEditMode()" title="Reorder notes and folders">
                             <i class="fa-solid fa-pen-to-square"></i>
                         </button>
                     </div>
@@ -173,10 +176,19 @@
                         <div class="notes-editor-header">
                             <input type="text" id="note-title-input" class="note-title-input"
                                 placeholder="Untitled note" oninput="scheduleNoteSave()">
+                            <button class="note-folder-btn note-pin-toggle" id="note-pin-btn"
+                                onclick="toggleActiveNotePinned()" title="Pin to top">
+                                <i class="fa-solid fa-thumbtack"></i>
+                            </button>
+                            <button class="note-folder-btn" id="note-notefolder-btn"
+                                onclick="moveActiveNoteToFolder()" title="Move to folder">
+                                <i class="fa-solid fa-folder"></i>
+                                <span id="note-notefolder-label">No folder</span>
+                            </button>
                             <button class="note-folder-btn" id="note-folder-btn"
                                 onclick="changeNoteFolder()" title="Assign folder label">
                                 <i class="fa-solid fa-tag"></i>
-                                <span id="note-folder-label">No folder</span>
+                                <span id="note-folder-label">No tag</span>
                             </button>
                         </div>
                         <div class="notes-toolbar">
