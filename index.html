@@ -197,10 +197,13 @@
                             <span class="toolbar-divider"></span>
                             <button onmousedown="event.preventDefault()" onclick="applyNoteFormat('formatBlock','h1')" title="Heading 1">H1</button>
                             <button onmousedown="event.preventDefault()" onclick="applyNoteFormat('formatBlock','h2')" title="Heading 2">H2</button>
+                            <button onmousedown="event.preventDefault()" onclick="applyNoteFormat('formatBlock','h3')" title="Heading 3">H3</button>
                             <button onmousedown="event.preventDefault()" onclick="applyNoteFormat('formatBlock','p')" title="Paragraph">¶</button>
                             <span class="toolbar-divider"></span>
                             <button onmousedown="event.preventDefault()" onclick="applyNoteFormat('insertUnorderedList')" title="Bullet list"><i class="fa-solid fa-list-ul"></i></button>
                             <button onmousedown="event.preventDefault()" onclick="applyNoteFormat('insertOrderedList')" title="Numbered list"><i class="fa-solid fa-list-ol"></i></button>
+                            <span class="toolbar-divider"></span>
+                            <button onmousedown="event.preventDefault()" onclick="insertNoteDivider()" title="Divider"><i class="fa-solid fa-minus"></i></button>
                         </div>
                         <div id="note-content" class="note-content" contenteditable="true"
                             oninput="scheduleNoteSave()"

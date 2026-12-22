@@ -2470,6 +2470,18 @@ body.sidebar-resizing {
     margin: 10px 0 4px;
 }
 
+.note-content h3 {
+    font-size: 16px;
+    font-weight: 700;
+    margin: 8px 0 2px;
+}
+
+.note-content hr {
+    border: none;
+    border-top: 1px solid #dfe1e7;
+    margin: 16px 0;
+}
+
 .note-content ul, .note-content ol {
     padding-left: 24px;
     margin: 4px 0;

@@ -3913,6 +3913,13 @@ function applyNoteFormat(command, value = null) {
     scheduleNoteSave();
 }
 
+// Divider line, with an empty line after it so you can keep typing below.
+function insertNoteDivider() {
+    document.getElementById('note-content').focus();
+    document.execCommand('insertHTML', false, '<hr><p><br></p>');
+    scheduleNoteSave();
+}
+
 function handleNoteKeydown(e) {
     if (e.key === 'Tab') {
         e.preventDefault();
