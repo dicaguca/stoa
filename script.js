@@ -3426,6 +3426,24 @@ function applyConnectorEvent(event) {
             : `${current.replace(/\s+$/, '')}\n\n${event.text}`;
         return true;
     }
+    if (event.type === 'addSubtasks') {
+        // { taskId, kind: 'subtask' | 'checklist', items: [{ id, text }] }
+        const task = appData.tasks.find(x => x.id === event.taskId);
+        if (!task || !Array.isArray(event.items)) return false;
+        const key = event.kind === 'checklist' ? 'checklist' : 'subtasks';
+        if (!Array.isArray(task[key])) task[key] = [];
+        const existing = new Set([...(task.subtasks || []), ...(task.checklist || [])].map(item => item.id));
+        let added = 0;
+        for (const item of event.items) {
+            const text = String(item?.text || '').trim();
+            if (!item?.id || !text || existing.has(item.id)) continue;
+            task[key].push({ id: String(item.id), text, done: false });
+            existing.add(item.id);
+            added++;
+        }
+        if (added && key === 'subtasks') task.isExpanded = true;
+        return added > 0;
+    }
     if (event.type === 'createNote') {
         const n = event.note || {};
         if (!n.id || (appData.notes || []).some(x => x.id === n.id)) return false;
@@ -3459,7 +3477,7 @@ function applyConnectorEvent(event) {
     return false;
 }
 
-const CONNECTOR_EVENT_TYPES = new Set(['createTask', 'updateTask', 'setTaskNotes', 'createNote', 'appendToNote']);
+const CONNECTOR_EVENT_TYPES = new Set(['createTask', 'updateTask', 'setTaskNotes', 'addSubtasks', 'createNote', 'appendToNote']);
 
 // Returns how many events actually changed something.
 function applyStruEvents(events) {
