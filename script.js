@@ -492,9 +492,71 @@ function calculateNextRecurrenceDate(task, recurrenceValue) {
     }
 }
 
+// --- ONE TAB AT A TIME ---
+// Stoa saves its whole record on every change, so two open tabs would overwrite
+// each other's edits. The tabs talk over a BroadcastChannel: a tab that finds
+// another already open pauses itself (no saving, no Stru events) and says so.
+// "Use this tab instead" reloads it with fresh data and pauses the others.
+
+const STOA_TAB_CHANNEL = 'stoa-tabs';
+const STOA_TAKEOVER_FLAG = 'stoa:takeover';
+const stoaTabId = Math.random().toString(36).slice(2);
+let stoaTabPaused = false;
+let stoaTabChannel = null;
+
+function pauseStoaTab(reason) {
+    if (stoaTabPaused) return;
+    stoaTabPaused = true;
+    flushNoteSaveSilently();
+    const overlay = document.createElement('div');
+    overlay.id = 'tab-paused-overlay';
+    overlay.className = 'tab-paused-overlay';
+    overlay.innerHTML = `
+        <div class="tab-paused-card" role="alertdialog" aria-labelledby="tab-paused-title">
+            <i class="fa-solid fa-clone tab-paused-icon"></i>
+            <h3 id="tab-paused-title">${reason === 'takeover' ? 'Stoa is now open in another tab' : 'Stoa is already open in another tab'}</h3>
+            <p>To keep your changes safe, this tab is paused and won't save anything. Use the other tab, or switch to this one.</p>
+            <button class="btn-primary" id="tab-paused-use-btn">Use this tab instead</button>
+        </div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('#tab-paused-use-btn').addEventListener('click', () => {
+        try { sessionStorage.setItem(STOA_TAKEOVER_FLAG, '1'); } catch {}
+        location.reload();
+    });
+}
+
+// A paused tab must not save, so drop any pending note autosave instead of flushing it.
+function flushNoteSaveSilently() {
+    clearTimeout(noteSaveTimer);
+}
+
+function setupSingleTabGuard() {
+    if (typeof BroadcastChannel === 'undefined') return;
+    stoaTabChannel = new BroadcastChannel(STOA_TAB_CHANNEL);
+    stoaTabChannel.onmessage = (event) => {
+        const msg = event.data || {};
+        if (msg.id === stoaTabId) return;
+        if (msg.type === 'hello' && !stoaTabPaused) {
+            stoaTabChannel.postMessage({ type: 'here', id: stoaTabId });
+        } else if (msg.type === 'here') {
+            pauseStoaTab('already-open');
+        } else if (msg.type === 'takeover') {
+            pauseStoaTab('takeover');
+        }
+    };
+
+    let tookOver = false;
+    try {
+        tookOver = sessionStorage.getItem(STOA_TAKEOVER_FLAG) === '1';
+        sessionStorage.removeItem(STOA_TAKEOVER_FLAG);
+    } catch {}
+    stoaTabChannel.postMessage({ type: tookOver ? 'takeover' : 'hello', id: stoaTabId });
+}
+
 // --- BOOTSTRAP ---
 
 document.addEventListener('DOMContentLoaded', async () => {
+    setupSingleTabGuard();
     await loadData();
     updateOverdueBadge();
     renderSidebarDate();
@@ -1162,6 +1224,7 @@ async function loadAppData() {
 }
 
 async function saveAppData(data) {
+    if (stoaTabPaused) return;
     try {
         localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
     } catch (error) {
@@ -3183,6 +3246,9 @@ async function loadData() {
 // the meantime can be wiped. The old single-array queue is still drained for
 // events queued before the API change.
 async function processStruEvents() {
+    // A paused tab (Stoa is open in another tab) can't save, so it must not
+    // take events off the queue either: the active tab applies them.
+    if (stoaTabPaused) return;
     const url = getCloudStorageUrl('stoa:events');
     // If Stoa's data didn't load, leave the queue alone: applying events to an
     // empty task list would drop them, and saving would overwrite the real data.
