@@ -943,6 +943,7 @@ function getDefaultAppData() {
         tasks: [],
         notes: [],
         noteFolders: [],
+        appliedEventIds: [],
         trash: []
     };
 }
@@ -1025,6 +1026,9 @@ function normalizeImportedData(data) {
         ? data.noteFolders.filter(f => f && typeof f.id === 'string' && typeof f.name === 'string')
         : [];
     normalized.trash = Array.isArray(data.trash) ? data.trash : [];
+    normalized.appliedEventIds = Array.isArray(data.appliedEventIds)
+        ? data.appliedEventIds.filter(id => typeof id === 'string').slice(-APPLIED_EVENT_IDS_MAX)
+        : [];
 
     if (data.activeListId === 'dashboard') {
         normalized.activeListId = 'dashboard';
@@ -3252,6 +3256,7 @@ async function loadData() {
     if (!appData.trash) appData.trash = [];
     if (!appData.notes) appData.notes = [];
     if (!appData.noteFolders) appData.noteFolders = [];
+    if (!Array.isArray(appData.appliedEventIds)) appData.appliedEventIds = [];
     cleanupTrash();
 }
 
@@ -3327,10 +3332,149 @@ async function fetchQueuedStruEvents(url) {
     return body && Array.isArray(body.events) ? body.events : [];
 }
 
+// --- CHANGES FROM THE STOA CONNECTOR (Claude / Duet) ---
+// The connector never touches stoa:data; it queues these events and Stoa applies
+// them here with its own rules. Each carries an eventId, remembered in
+// appData.appliedEventIds, so an event seen twice (e.g. after a failed save)
+// is applied once.
+
+const APPLIED_EVENT_IDS_MAX = 500;
+// Removed with everything inside them (not unwrapped into text).
+const NOTE_HTML_DROPPED_TAGS = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'TEMPLATE', 'SVG', 'MATH', 'NOSCRIPT', 'TITLE', 'HEAD']);
+const NOTE_HTML_ALLOWED_TAGS = new Set(['P', 'BR', 'H1', 'H2', 'H3', 'UL', 'OL', 'LI', 'STRONG', 'B', 'EM', 'I', 'HR', 'DIV', 'SPAN']);
+
+function wasEventApplied(event) {
+    return !!event.eventId && (appData.appliedEventIds || []).includes(event.eventId);
+}
+
+function markEventApplied(event) {
+    if (!event.eventId) return;
+    if (!Array.isArray(appData.appliedEventIds)) appData.appliedEventIds = [];
+    appData.appliedEventIds.push(event.eventId);
+    if (appData.appliedEventIds.length > APPLIED_EVENT_IDS_MAX) {
+        appData.appliedEventIds = appData.appliedEventIds.slice(-APPLIED_EVENT_IDS_MAX);
+    }
+}
+
+// Keep only plain formatting tags and no attributes, so queued HTML can't run code.
+function sanitizeNoteHtml(html) {
+    const doc = new DOMParser().parseFromString(`<div>${String(html || '')}</div>`, 'text/html');
+    const clean = (node) => {
+        [...node.childNodes].forEach(child => {
+            if (child.nodeType === Node.TEXT_NODE) return;
+            if (child.nodeType !== Node.ELEMENT_NODE) { child.remove(); return; }
+            if (NOTE_HTML_DROPPED_TAGS.has(child.tagName)) { child.remove(); return; }
+            clean(child);
+            if (!NOTE_HTML_ALLOWED_TAGS.has(child.tagName)) {
+                child.replaceWith(...child.childNodes);
+                return;
+            }
+            [...child.attributes].forEach(attr => child.removeAttribute(attr.name));
+        });
+    };
+    const root = doc.body.firstChild;
+    clean(root);
+    return root.innerHTML;
+}
+
+function isValidDueDate(value) {
+    return value === '' || /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+function applyTaskFieldChanges(task, changes) {
+    if (typeof changes.text === 'string' && changes.text.trim()) task.text = changes.text.trim();
+    if (typeof changes.dueDate === 'string' && isValidDueDate(changes.dueDate)) task.dueDate = changes.dueDate;
+    if (typeof changes.priority === 'string' && PRIORITY_OPTIONS.some(o => o.value === changes.priority)) task.priority = changes.priority;
+    if (typeof changes.status === 'string' && STATUS_VALUES.includes(changes.status) && changes.status !== 'Done') task.status = changes.status;
+    if (typeof changes.taskType === 'string') task.taskType = normalizeTaskType(changes.taskType);
+    if (typeof changes.timeEstimate === 'string') task.timeEstimate = changes.timeEstimate.trim();
+    if (typeof changes.listId === 'string' && appData.lists.some(l => l.id === changes.listId)) task.listId = changes.listId;
+    if (changes.recurrence && typeof changes.recurrence === 'object') task.recurrence = normalizeRecurrence(changes.recurrence, task);
+}
+
+// Returns true if the event changed something.
+function applyConnectorEvent(event) {
+    if (event.type === 'createTask') {
+        const t = event.task || {};
+        if (!t.id || appData.tasks.some(x => x.id === t.id)) return false;
+        if (!appData.lists.some(l => l.id === t.listId) || !String(t.text || '').trim()) return false;
+        const task = {
+            id: t.id, listId: t.listId, text: '', status: 'Active', priority: '', taskType: '',
+            timeEstimate: '', dueDate: '', description: typeof t.description === 'string' ? t.description : '',
+            links: [], checklist: [], createdAt: new Date().toISOString(), subtasks: [], isExpanded: false,
+            recurrence: createDefaultRecurrence()
+        };
+        applyTaskFieldChanges(task, t);
+        appData.tasks.push(normalizeTask(task));
+        return true;
+    }
+    if (event.type === 'updateTask') {
+        const task = appData.tasks.find(x => x.id === event.taskId);
+        if (!task) return false;
+        const changes = event.changes || {};
+        applyTaskFieldChanges(task, changes);
+        // Completing goes through toggleTaskComplete so recurring tasks roll forward.
+        if (changes.status === 'Done' && task.status !== 'Done') toggleTaskComplete(task.id);
+        return true;
+    }
+    if (event.type === 'setTaskNotes') {
+        const task = appData.tasks.find(x => x.id === event.taskId);
+        if (!task || typeof event.text !== 'string') return false;
+        const current = task.description || '';
+        task.description = event.mode === 'replace' || !current.trim()
+            ? event.text
+            : `${current.replace(/\s+$/, '')}\n\n${event.text}`;
+        return true;
+    }
+    if (event.type === 'createNote') {
+        const n = event.note || {};
+        if (!n.id || (appData.notes || []).some(x => x.id === n.id)) return false;
+        if (!Array.isArray(appData.notes)) appData.notes = [];
+        const folders = getNoteFolders();
+        if (event.newFolder && event.newFolder.id && event.newFolder.name && !folders.some(f => f.id === event.newFolder.id)) {
+            folders.push({ id: event.newFolder.id, name: String(event.newFolder.name).trim(), collapsed: false });
+        }
+        const now = new Date().toISOString();
+        appData.notes.unshift({
+            id: n.id,
+            title: String(n.title || '').trim(),
+            content: sanitizeNoteHtml(n.html),
+            folderId: null,
+            noteFolderId: folders.some(f => f.id === n.noteFolderId) ? n.noteFolderId : null,
+            pinned: !!n.pinned,
+            createdAt: now,
+            updatedAt: now
+        });
+        return true;
+    }
+    if (event.type === 'appendToNote') {
+        const note = (appData.notes || []).find(x => x.id === event.noteId);
+        if (!note) return false;
+        if (note.id === activeNoteId) flushNoteSave();
+        note.content = `${note.content || ''}${sanitizeNoteHtml(event.html)}`;
+        note.updatedAt = new Date().toISOString();
+        if (note.id === activeNoteId) document.getElementById('note-content').innerHTML = note.content;
+        return true;
+    }
+    return false;
+}
+
+const CONNECTOR_EVENT_TYPES = new Set(['createTask', 'updateTask', 'setTaskNotes', 'createNote', 'appendToNote']);
+
 // Returns how many events actually changed something.
 function applyStruEvents(events) {
     let changed = 0;
     for (const event of events) {
+        if (wasEventApplied(event)) continue;
+        if (CONNECTOR_EVENT_TYPES.has(event.type)) {
+            if (applyConnectorEvent(event)) {
+                console.log('[Stoa] Applied change from the Stoa connector:', event.type);
+                changed++;
+            }
+            markEventApplied(event);
+            continue;
+        }
+        if (event.eventId) markEventApplied(event);
         if (event.type === 'completeTask') {
             const task = appData.tasks.find(t => t.id === event.taskId);
             if (task && task.status !== 'Done') {
