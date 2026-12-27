@@ -2842,6 +2842,56 @@ body.bulk-mode-on .task-item {
     background-color: #5a3fe3;        /* slightly deeper purple when active */
 }
 
+/* Task options in the edit window: Carry over, Show every day until due */
+.task-options {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.form-group label.task-option-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    cursor: pointer;
+    margin-bottom: 0;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--text-primary, #2c2f3b);
+    text-transform: none;
+}
+
+.form-group .task-option-row input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    padding: 0;
+    margin: 3px 0 0;
+    accent-color: var(--primary);
+}
+
+.task-option-row strong {
+    display: block;
+    font-weight: 600;
+    font-size: 14px;
+}
+
+.task-option-row small {
+    display: block;
+    color: var(--text-secondary, #6b7280);
+    font-size: 0.8rem;
+    line-height: 1.35;
+}
+
+/* "↻ from Dec 24" next to the date of a carried-over task */
+.carried-hint {
+    display: block;
+    font-size: 0.72rem;
+    color: var(--text-secondary, #8a8f98);
+    margin-top: 2px;
+    white-space: nowrap;
+}
+
 /* Clean up button: next to Bulk Edit, only in a list (not on Home) */
 .cleanup-btn {
     width: 32px;

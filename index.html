@@ -82,14 +82,14 @@
                 </div>
 
                 <div class="header-right">
-                    <!-- Clean up: moves this list's Done tasks to Trash (list view only) -->
-                    <button id="cleanup-done-btn" class="cleanup-btn" onclick="cleanupDoneTasks()" title="Clean up: delete Done tasks in this list">
-                        <i class="fa-solid fa-broom"></i>
-                    </button>
-
                     <!-- Separate purple Bulk Edit button -->
                     <button id="bulk-mode-toggle" class="bulk-toggle-btn" onclick="toggleBulkMode()" title="Bulk edit">
                         <i class="fa-solid fa-pen"></i>
+                    </button>
+
+                    <!-- Clean up: moves this list's Done tasks to Trash (list view only) -->
+                    <button id="cleanup-done-btn" class="cleanup-btn" onclick="cleanupDoneTasks()" title="Clean up: delete Done tasks in this list">
+                        <i class="fa-solid fa-broom"></i>
                     </button>
 
                     <!-- Search box -->
@@ -300,6 +300,17 @@
                         <span id="modal-recurrence-summary">No recurrence</span>
                         <i class="fa-solid fa-chevron-right"></i>
                     </button>
+                </div>
+
+                <div class="form-group task-options">
+                    <label class="task-option-row">
+                        <input type="checkbox" id="modal-carry-over">
+                        <span><strong>Carry over</strong><small>If it isn't done, move it to today instead of showing it as overdue.</small></span>
+                    </label>
+                    <label class="task-option-row">
+                        <input type="checkbox" id="modal-show-until-due">
+                        <span><strong>Show every day until it's due</strong><small>Shows in Day on the 6 days before its due date too (Monday to Sunday for a task due Sunday).</small></span>
+                    </label>
                 </div>
             </div>
             <div class="modal-footer">

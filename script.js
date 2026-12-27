@@ -589,7 +589,60 @@ async function checkStruEventsOnReturn() {
     } finally {
         struEventsCheckRunning = false;
     }
+    if (applyCarryOver()) refreshView();
 }
+
+// --- CARRY OVER & SHOW ALL WEEK ---
+// carryOver: an unfinished task whose date has passed moves to today instead of
+//   going overdue. carriedFrom keeps the date it first slipped from, carriedTo
+//   the date it was last moved to; if the date was changed by hand since,
+//   carriedTo no longer matches and the next carry starts fresh.
+// showUntilDue: the task also shows in the Day tab on each of the
+//   SHOW_UNTIL_DUE_DAYS days before its due date (a week-long task due Sunday
+//   shows from Monday), without being overdue.
+const SHOW_UNTIL_DUE_DAYS = 6;
+let lastCarryOverDay = '';
+
+function getTodayString() {
+    return formatDateInputValue(new Date());
+}
+
+function applyCarryOver() {
+    if (typeof stoaTabPaused !== 'undefined' && stoaTabPaused) return 0;
+    const today = getTodayString();
+    lastCarryOverDay = today;
+    let changed = 0;
+    for (const task of appData.tasks) {
+        if (!task.carryOver || task.status === 'Done' || !task.dueDate || task.dueDate >= today) continue;
+        if (task.carriedTo !== task.dueDate || !task.carriedFrom) task.carriedFrom = task.dueDate;
+        task.dueDate = today;
+        task.carriedTo = today;
+        changed++;
+    }
+    if (changed) {
+        console.log(`[Stoa] Carried ${changed} unfinished task${changed === 1 ? '' : 's'} over to today`);
+        saveData();
+    }
+    return changed;
+}
+
+function isCarriedOver(task) {
+    return !!(task.carryOver && task.carriedFrom && task.carriedTo === task.dueDate && task.status !== 'Done');
+}
+
+function isShowingUntilDue(task, todayStr) {
+    if (!task.showUntilDue || !task.dueDate || task.status === 'Done' || task.dueDate <= todayStr) return false;
+    const first = new Date(task.dueDate + 'T00:00:00');
+    first.setDate(first.getDate() - SHOW_UNTIL_DUE_DAYS);
+    return todayStr >= formatDateInputValue(first);
+}
+
+// If Stoa stays open past midnight, carry tasks over and redraw the new day.
+setInterval(() => {
+    if (!lastCarryOverDay || getTodayString() === lastCarryOverDay) return;
+    applyCarryOver();
+    refreshView();
+}, 10 * 60 * 1000);
 
 function renderSidebarDate() {
     const dateEl = document.getElementById('sidebar-today-date');
@@ -896,6 +949,13 @@ function showPickerModal({ title, items, allowNone = false, noneLabel = 'None (s
 }
 
 // --- SMART DATE FORMATTING ---
+
+// "Dec 24"
+function formatShortDate(dateString) {
+    const [year, month, day] = String(dateString || '').split('-').map(Number);
+    if (!year || !month || !day) return dateString || '';
+    return new Date(year, month - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
 
 function formatDate(dateString) {
     if (!dateString) return '-';
@@ -1347,6 +1407,8 @@ function toggleTaskComplete(taskId) {
                     ? task.subtasks.map(subtask => ({ ...subtask, done: false }))
                     : [],
                 isExpanded: false,
+                carriedFrom: undefined,
+                carriedTo: undefined,
                 recurrence: task.recurrence.recurForever
                     ? cloneRecurrence(task.recurrence)
                     : createDefaultRecurrence()
@@ -1745,6 +1807,8 @@ function openModal(taskId) {
     document.getElementById('modal-task-type').value = task.taskType || '';
     document.getElementById('modal-time').value = task.timeEstimate || '';
     document.getElementById('modal-duedate').value = task.dueDate || '';
+    document.getElementById('modal-carry-over').checked = !!task.carryOver;
+    document.getElementById('modal-show-until-due').checked = !!task.showUntilDue;
     syncModalDateTrigger();
     currentModalDatePickerMonth = getModalDatePickerBaseDate();
     updateRecurrenceSummaryUI();
@@ -1770,7 +1834,10 @@ function saveTaskDetails() {
         task.timeEstimate = document.getElementById('modal-time').value;
         task.dueDate = document.getElementById('modal-duedate').value;
         task.recurrence = cloneRecurrence(recurrenceDraft);
+        task.carryOver = document.getElementById('modal-carry-over').checked;
+        task.showUntilDue = document.getElementById('modal-show-until-due').checked;
 
+        applyCarryOver();
         saveData();
         refreshView();
         closeModal();
@@ -2762,7 +2829,9 @@ function createTaskRow(task) {
         <div class="col-center" id="date-container-${task.id}" 
              data-date="${task.dueDate || ''}" 
              onclick="editDate('${task.id}')">
-            <span class="date-text ${dateClass}">${dateText}</span>
+            <span class="date-text ${dateClass}">${dateText}</span>${isCarriedOver(task)
+                ? `<span class="carried-hint" title="Carried over: not done since ${escapeHtml(task.carriedFrom)}">↻ from ${escapeHtml(formatShortDate(task.carriedFrom))}</span>`
+                : ''}
         </div>
 
         <div class="col-center" style="justify-content: flex-end;">
@@ -4261,7 +4330,7 @@ function setDashboardScope(scope) {
 // Tasks a Home view covers, before the scope switch is applied.
 function getDashboardViewTasks(viewType, todayStr, tomorrowStr) {
     const open = appData.tasks.filter(t => t.status !== 'Done' && t.dueDate && matchesTaskSearch(t));
-    if (viewType === 'day') return open.filter(t => t.dueDate <= todayStr);
+    if (viewType === 'day') return open.filter(t => t.dueDate <= todayStr || isShowingUntilDue(t, todayStr));
     if (viewType === 'tomorrow') return open.filter(t => t.dueDate === tomorrowStr);
     const weekEnd = new Date(todayStr + 'T00:00:00');
     weekEnd.setDate(weekEnd.getDate() + 6);
@@ -4330,7 +4399,7 @@ function renderDashboard(viewType) {
                  matchesDashboardScope(t)
         );
         const dueToday = appData.tasks.filter(
-            t => t.dueDate === todayStr &&
+            t => (t.dueDate === todayStr || isShowingUntilDue(t, todayStr)) &&
                  t.status !== 'Done' &&
                  matchesTaskSearch(t) &&
                  matchesDashboardScope(t)
