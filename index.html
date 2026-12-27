@@ -82,6 +82,11 @@
                 </div>
 
                 <div class="header-right">
+                    <!-- Clean up: moves this list's Done tasks to Trash (list view only) -->
+                    <button id="cleanup-done-btn" class="cleanup-btn" onclick="cleanupDoneTasks()" title="Clean up: delete Done tasks in this list">
+                        <i class="fa-solid fa-broom"></i>
+                    </button>
+
                     <!-- Separate purple Bulk Edit button -->
                     <button id="bulk-mode-toggle" class="bulk-toggle-btn" onclick="toggleBulkMode()" title="Bulk edit">
                         <i class="fa-solid fa-pen"></i>

@@ -2888,6 +2888,34 @@ async function bulkDeleteSelectedTasks() {
     refreshView();
 }
 
+// Moves every Done task in the open list to Trash (restorable for 30 days).
+async function cleanupDoneTasks() {
+    const listId = appData.activeListId;
+    const list = appData.lists.find(l => l.id === listId);
+    if (!list) return;
+
+    const doneTasks = appData.tasks.filter(t => t.listId === listId && t.status === 'Done');
+    if (doneTasks.length === 0) {
+        await showAlertModal({ title: 'Nothing to Clean Up', message: `"${list.name}" has no done tasks.` });
+        return;
+    }
+
+    const count = doneTasks.length;
+    const confirmed = await showConfirmModal({
+        title: 'Clean Up List',
+        message: `Move ${count} done task${count === 1 ? '' : 's'} from "${list.name}" to trash? You can restore them from Trash for 30 days.`,
+        confirmText: `Delete ${count}`
+    });
+    if (!confirmed) return;
+
+    const ids = new Set(doneTasks.map(t => t.id));
+    doneTasks.forEach(t => trashItem('task', t));
+    appData.tasks = appData.tasks.filter(t => !ids.has(t.id));
+    ids.forEach(id => bulkSelection.delete(id));
+    saveData();
+    refreshView();
+}
+
 async function bulkMoveSelectedTasks() {
     if (!bulkMode || bulkSelection.size === 0) return;
 

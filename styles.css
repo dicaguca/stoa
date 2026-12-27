@@ -2842,6 +2842,33 @@ body.bulk-mode-on .task-item {
     background-color: #5a3fe3;        /* slightly deeper purple when active */
 }
 
+/* Clean up button: next to Bulk Edit, only in a list (not on Home) */
+.cleanup-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid var(--border, #e2e4ea);
+    background-color: #ffffff;
+    color: var(--primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    margin-right: 8px;
+}
+
+.cleanup-btn i {
+    font-size: 13px;
+}
+
+.cleanup-btn:hover {
+    background-color: #f4f2ff;
+}
+
+.top-bar.dashboard-home .cleanup-btn {
+    display: none;
+}
+
 /* --- SECOND-TAB GUARD --- */
 
 .tab-paused-overlay {
