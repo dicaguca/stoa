@@ -95,7 +95,7 @@
                     <!-- Search box -->
                     <div class="search-container">
                         <i class="fa-solid fa-magnifying-glass"></i>
-                        <input type="text" id="global-search" placeholder="Search tasks..." oninput="refreshView()">
+                        <input type="text" autocomplete="off" id="global-search" placeholder="Search tasks..." oninput="refreshView()">
                     </div>
                 </div>
             </header>
@@ -144,7 +144,7 @@
 
             <div id="task-input-section">
                 <div class="task-input-wrapper">
-                    <input type="text" id="new-task-input" placeholder="+ New Task">
+                    <input type="text" autocomplete="off" id="new-task-input" placeholder="+ New Task">
                     <button id="add-task-btn"><i class="fa-solid fa-plus"></i></button>
                 </div>
                 <div class="list-header">
@@ -179,7 +179,7 @@
                     </div>
                     <div class="notes-editor hidden" id="notes-editor">
                         <div class="notes-editor-header">
-                            <input type="text" id="note-title-input" class="note-title-input"
+                            <input type="text" autocomplete="off" id="note-title-input" class="note-title-input"
                                 placeholder="Untitled note" oninput="scheduleNoteSave()">
                             <button class="note-folder-btn note-pin-toggle" id="note-pin-btn"
                                 onclick="toggleActiveNotePinned()" title="Pin to top">
@@ -263,7 +263,7 @@
                 <div class="modal-row">
                     <div class="form-group flex-1">
                         <label>Time Estimate</label>
-                        <input type="text" id="modal-time" placeholder="e.g. 1h 30m">
+                        <input type="text" autocomplete="off" id="modal-time" placeholder="e.g. 1h 30m">
                     </div>
                     <div class="form-group flex-1">
                         <label>Task Type</label>
@@ -456,7 +456,7 @@
                 <div class="notes-modal-layout">
                     <div class="form-group notes-form-group">
                         <label>Notes</label>
-                        <textarea id="notes-modal-text" rows="6" placeholder="Add notes..."></textarea>
+                        <textarea autocomplete="off" id="notes-modal-text" rows="6" placeholder="Add notes..."></textarea>
                     </div>
                     <div class="notes-links-panel">
                         <div class="notes-links-header">
@@ -467,11 +467,11 @@
                         <div id="task-link-form" class="task-link-form hidden">
                             <div class="form-group notes-link-field">
                                 <label for="task-link-title">Title</label>
-                                <input type="text" id="task-link-title" placeholder="Reference, doc, article...">
+                                <input type="text" autocomplete="off" id="task-link-title" placeholder="Reference, doc, article...">
                             </div>
                             <div class="form-group notes-link-field">
                                 <label for="task-link-url">URL</label>
-                                <input type="url" id="task-link-url" placeholder="https://example.com">
+                                <input type="url" autocomplete="off" id="task-link-url" placeholder="https://example.com">
                             </div>
                             <div class="task-link-form-actions">
                                 <button id="save-task-link-btn" type="button" class="btn-primary">Save</button>
@@ -500,7 +500,7 @@
                 <div id="checklist-summary" class="checklist-summary">0 of 0 completed</div>
                 <div class="form-group">
                     <label>Add Checklist Items</label>
-                    <textarea id="checklist-bulk-input" rows="1" placeholder="Add one item per line..."></textarea>
+                    <textarea autocomplete="off" id="checklist-bulk-input" rows="1" placeholder="Add one item per line..."></textarea>
                 </div>
                 <div id="checklist-items-container" class="checklist-items-list"></div>
             </div>
@@ -518,7 +518,7 @@
             </div>
             <div class="modal-body">
                 <p id="app-dialog-message" class="app-dialog-message"></p>
-                <input type="text" id="app-dialog-input" class="app-dialog-input hidden">
+                <input type="text" autocomplete="off" id="app-dialog-input" class="app-dialog-input hidden">
             </div>
             <div class="modal-footer app-dialog-footer">
                 <button id="app-dialog-cancel" class="btn-secondary hidden">Cancel</button>

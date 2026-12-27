@@ -2820,7 +2820,7 @@ function createTaskRow(task) {
         </div>
 
         <div class="col-center">
-            <input type="text" class="inline-input" 
+            <input type="text" class="inline-input" autocomplete="off"
                    value="${task.timeEstimate || ''}" 
                    placeholder="-"
                    onchange="saveTimeEstimate('${task.id}', this.value)">
@@ -3676,6 +3676,7 @@ function editTaskText(taskId) {
 
     const input = document.createElement('input');
     input.type = 'text';
+    input.autocomplete = 'off';
     input.className = 'inline-input';
     input.style.fontSize = '15px';
     input.style.fontWeight = '400';
@@ -4485,6 +4486,11 @@ function renderDashboardSection(container, title, tasks, isOverdue, sectionKey) 
     `;
 
     const contentArea = sectionWrap.querySelector('.section-content');
+    // An empty Overdue section starts folded; click its header to open it.
+    if (isOverdue && sortedTasks.length === 0) {
+        sectionWrap.querySelector('.section-header').classList.add('collapsed');
+        contentArea.classList.add('hidden');
+    }
     if (sortedTasks.length === 0) {
         contentArea.innerHTML = `<div class="empty-state">No ${title.toLowerCase()} tasks!</div>`;
     } else {
