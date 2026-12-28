@@ -3541,6 +3541,22 @@ function applyConnectorEvent(event) {
         if (added && key === 'subtasks') task.isExpanded = true;
         return added > 0;
     }
+    if (event.type === 'addTaskLinks') {
+        // { taskId, links: [{ id, title, url }] }. Only web and email links.
+        const task = appData.tasks.find(x => x.id === event.taskId);
+        if (!task || !Array.isArray(event.links)) return false;
+        if (!Array.isArray(task.links)) task.links = [];
+        let added = 0;
+        for (const link of event.links) {
+            const title = String(link?.title || '').trim().slice(0, 300);
+            const url = ensureUrlProtocol(String(link?.url || ''));
+            if (!link?.id || !title || !/^(https?:\/\/|mailto:)/i.test(url)) continue;
+            if (task.links.some(l => l.id === link.id || l.url === url)) continue;
+            task.links.push({ id: String(link.id), title, url });
+            added++;
+        }
+        return added > 0;
+    }
     if (event.type === 'createNote') {
         const n = event.note || {};
         if (!n.id || (appData.notes || []).some(x => x.id === n.id)) return false;
@@ -3574,7 +3590,7 @@ function applyConnectorEvent(event) {
     return false;
 }
 
-const CONNECTOR_EVENT_TYPES = new Set(['createTask', 'updateTask', 'setTaskNotes', 'addSubtasks', 'createNote', 'appendToNote']);
+const CONNECTOR_EVENT_TYPES = new Set(['createTask', 'updateTask', 'setTaskNotes', 'addSubtasks', 'addTaskLinks', 'createNote', 'appendToNote']);
 
 // Returns how many events actually changed something.
 function applyStruEvents(events) {
