@@ -1487,6 +1487,26 @@ body.sidebar-resizing {
     white-space: nowrap;
 }
 
+.checklist-item-text {
+    cursor: text;
+}
+
+.checklist-item-input {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    color: #4a5260;
+    padding: 4px 6px;
+    border: 1px solid var(--primary);
+    border-radius: 4px;
+    outline: none;
+    font-family: inherit;
+}
+
+.checklist-item.editing .checklist-edit-btn {
+    visibility: hidden;
+}
+
 .checklist-item.done .checklist-item-text {
     text-decoration: line-through;
     color: #a3a9b4;

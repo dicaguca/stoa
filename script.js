@@ -2124,11 +2124,18 @@ function renderChecklistItems() {
     }
 
     container.innerHTML = checklist.map(item => `
-        <div class="checklist-item ${item.done ? 'done' : ''}">
+        <div class="checklist-item ${item.done ? 'done' : ''}" data-item-id="${escapeHtml(item.id)}">
             <input type="checkbox"
                    ${item.done ? 'checked' : ''}
                    onchange="toggleChecklistItem('${item.id}')">
-            <span class="checklist-item-text">${item.text}</span>
+            <span class="checklist-item-text"
+                  title="Click to edit"
+                  onclick="startEditChecklistItem('${item.id}')">${escapeHtml(item.text)}</span>
+            <button class="checklist-delete-btn checklist-edit-btn"
+                    onclick="startEditChecklistItem('${item.id}')"
+                    title="Edit checklist item">
+                <i class="fa-solid fa-pen"></i>
+            </button>
             <button class="checklist-delete-btn"
                     onclick="deleteChecklistItem('${item.id}')"
                     title="Delete checklist item">
@@ -2176,6 +2183,43 @@ function toggleChecklistItem(itemId) {
 
     item.done = !item.done;
     renderChecklistItems();
+}
+
+function startEditChecklistItem(itemId) {
+    const task = getCurrentChecklistTask();
+    if (!task || !Array.isArray(task.checklist)) return;
+    const item = task.checklist.find(entry => entry.id === itemId);
+    if (!item) return;
+
+    const container = document.getElementById('checklist-items-container');
+    const row = Array.from(container.querySelectorAll('.checklist-item'))
+        .find(el => el.dataset.itemId === itemId);
+    const textEl = row?.querySelector('.checklist-item-text');
+    if (!textEl) return;
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'checklist-item-input';
+    input.value = item.text;
+    input.setAttribute('autocomplete', 'off');
+    textEl.replaceWith(input);
+    row.classList.add('editing');
+    input.focus();
+    input.select();
+
+    let finished = false;
+    const finish = (keep) => {
+        if (finished) return;
+        finished = true;
+        const text = input.value.trim();
+        if (keep && text) item.text = text;
+        renderChecklistItems();
+    };
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
 }
 
 function deleteChecklistItem(itemId) {
