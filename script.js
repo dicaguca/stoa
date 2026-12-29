@@ -89,6 +89,8 @@ function createDefaultRecurrence(overrides = {}) {
         dayOfMonth: null,
         ordinal: null,
         weekday: null,
+        yearlyMonth: null,
+        yearlyDay: null,
         createOnComplete: true,
         recurForever: true,
         updateStatusTo: null,
@@ -228,6 +230,16 @@ function normalizeRecurrence(recurrenceValue, task = null) {
         ? recurrenceValue.updateStatusTo
         : null;
 
+    if (normalized.unit === 'year') {
+        normalized.yearlyMonth = recurrenceValue.yearlyMonth == null
+            ? null
+            : clampInteger(recurrenceValue.yearlyMonth, 1, 1, 12);
+        normalized.yearlyDay = recurrenceValue.yearlyDay == null || normalized.yearlyMonth == null
+            ? null
+            : clampInteger(recurrenceValue.yearlyDay, 1, 1, getDaysInMonth(2024, normalized.yearlyMonth - 1));
+        if (normalized.yearlyDay == null) normalized.yearlyMonth = null;
+    }
+
     if (normalized.unit === 'week' && normalized.enabled && normalized.recurringDays.length === 0) {
         normalized.recurringDays = [fallbackWeekday];
     }
@@ -360,7 +372,9 @@ function getRecurrenceSummary(recurrenceValue, dueDate = '', task = null) {
         return `${base} on day ${dayOfMonth}`;
     }
 
-    const baseDate = getBaseTaskDate(task, dueDate);
+    const baseDate = recurrence.yearlyMonth
+        ? new Date(2024, recurrence.yearlyMonth - 1, recurrence.yearlyDay)
+        : getBaseTaskDate(task, dueDate);
     const formattedDate = baseDate.toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric'
@@ -463,6 +477,20 @@ function getNextMonthlyOccurrence(baseDate, recurrence) {
 }
 
 function getNextYearlyOccurrence(baseDate, recurrence) {
+    if (recurrence.yearlyMonth && recurrence.yearlyDay) {
+        // Fixed date: find the year this copy belongs to (the fixed date
+        // closest to its due date, so moving it earlier or later doesn't
+        // matter), then go forward by the interval.
+        const monthIndex = recurrence.yearlyMonth - 1;
+        const fixedIn = year => new Date(year, monthIndex,
+            Math.min(recurrence.yearlyDay, getDaysInMonth(year, monthIndex)));
+        const baseYear = baseDate.getFullYear();
+        let ownYear = baseYear;
+        [baseYear - 1, baseYear + 1].forEach(year => {
+            if (Math.abs(fixedIn(year) - baseDate) < Math.abs(fixedIn(ownYear) - baseDate)) ownYear = year;
+        });
+        return fixedIn(ownYear + recurrence.interval);
+    }
     const targetYear = baseDate.getFullYear() + recurrence.interval;
     const monthIndex = baseDate.getMonth();
     const day = Math.min(baseDate.getDate(), getDaysInMonth(targetYear, monthIndex));
@@ -770,6 +798,7 @@ function setupEventListeners() {
     document.getElementById('notes-modal').addEventListener('click', (e) => {
         if (e.target.id === 'notes-modal') closeNotesModal();
     });
+    renderBulkFieldMenus();
     document.getElementById('close-checklist-modal-btn').addEventListener('click', closeChecklistModal);
     document.getElementById('add-checklist-items-btn').addEventListener('click', addChecklistItems);
     document.getElementById('save-checklist-btn').addEventListener('click', saveChecklistModal);
@@ -1845,13 +1874,87 @@ function saveTaskDetails() {
     }
 }
 
-function updateRecurrenceSummaryUI() {
-    const summaryEl = document.getElementById('modal-recurrence-summary');
-    if (!summaryEl) return;
+// Quick repeat choices in the edit window, worked out from the due date.
+function getRecurrencePresets(baseDate) {
+    const weekday = String(baseDate.getDay());
+    return {
+        day: { unit: 'day', label: 'Every day' },
+        week: { unit: 'week', recurringDays: [weekday], label: `Every week on ${RECURRENCE_WEEKDAY_LONG[weekday]}` },
+        month: { unit: 'month', monthlyMode: 'dayOfMonth', dayOfMonth: baseDate.getDate(), label: `Every month on day ${baseDate.getDate()}` },
+        year: {
+            unit: 'year', yearlyMonth: baseDate.getMonth() + 1, yearlyDay: baseDate.getDate(),
+            label: `Every year on ${baseDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+        }
+    };
+}
 
+function getModalRecurrenceBase() {
     const task = appData.tasks.find(t => t.id === currentEditingTaskId) || null;
     const dueDate = document.getElementById('modal-duedate')?.value || task?.dueDate || '';
-    summaryEl.textContent = getRecurrenceSummary(recurrenceDraft, dueDate, task);
+    return { task, dueDate, baseDate: getBaseTaskDate(task, dueDate) };
+}
+
+function matchRecurrencePreset(recurrence, baseDate) {
+    if (!recurrence.enabled) return 'none';
+    if (recurrence.interval !== 1) return null;
+    if (recurrence.unit === 'day') return 'day';
+    if (recurrence.unit === 'week') {
+        return recurrence.recurringDays.length === 1 && recurrence.recurringDays[0] === String(baseDate.getDay()) ? 'week' : null;
+    }
+    if (recurrence.unit === 'month') {
+        return recurrence.monthlyMode === 'dayOfMonth' && (recurrence.dayOfMonth || baseDate.getDate()) === baseDate.getDate() ? 'month' : null;
+    }
+    if (recurrence.unit === 'year') {
+        if (!recurrence.yearlyMonth) return 'year';
+        return recurrence.yearlyMonth === baseDate.getMonth() + 1 && recurrence.yearlyDay === baseDate.getDate() ? 'year' : null;
+    }
+    return null;
+}
+
+function updateRecurrenceSummaryUI() {
+    const select = document.getElementById('modal-recurrence-preset');
+    if (!select) return;
+
+    const { task, dueDate, baseDate } = getModalRecurrenceBase();
+    const recurrence = normalizeRecurrence(recurrenceDraft, { dueDate });
+    const presets = getRecurrencePresets(baseDate);
+    const current = matchRecurrencePreset(recurrence, baseDate);
+
+    const options = [['none', "Doesn't repeat"]];
+    Object.entries(presets).forEach(([key, preset]) => options.push([key, preset.label]));
+    if (!current) options.push(['current', getRecurrenceSummary(recurrence, dueDate, task)]);
+    options.push(['custom', 'Custom…']);
+
+    select.innerHTML = options
+        .map(([value, label]) => `<option value="${value}">${escapeHtml(label)}</option>`)
+        .join('');
+    select.value = current || 'current';
+}
+
+function applyRecurrencePreset(value) {
+    if (value === 'custom') {
+        updateRecurrenceSummaryUI();
+        openRecurrenceModal();
+        return;
+    }
+    if (value === 'current') return;
+
+    const { dueDate, baseDate } = getModalRecurrenceBase();
+    const previous = normalizeRecurrence(recurrenceDraft, { dueDate });
+    if (value === 'none') {
+        recurrenceDraft = { ...previous, enabled: false };
+    } else {
+        const { label, ...preset } = getRecurrencePresets(baseDate)[value];
+        recurrenceDraft = normalizeRecurrence(createDefaultRecurrence({
+            enabled: true,
+            interval: 1,
+            createOnComplete: previous.createOnComplete,
+            recurForever: previous.recurForever,
+            updateStatusTo: previous.updateStatusTo,
+            ...preset
+        }), { dueDate });
+    }
+    updateRecurrenceSummaryUI();
 }
 
 function populateRecurrenceForm(recurrenceValue) {
@@ -1861,9 +1964,12 @@ function populateRecurrenceForm(recurrenceValue) {
     document.getElementById('recurrence-interval').value = recurrence.interval;
     document.getElementById('recurrence-unit').value = recurrence.unit;
     document.getElementById('recurrence-monthly-mode').value = recurrence.monthlyMode;
-    document.getElementById('recurrence-day-of-month').value = recurrence.dayOfMonth || 1;
     document.getElementById('recurrence-ordinal').value = recurrence.ordinal || '1';
     document.getElementById('recurrence-weekday').value = recurrence.weekday || '1';
+    const yearlyBase = getModalRecurrenceBase().baseDate;
+    document.getElementById('recurrence-day-of-month').value = recurrence.dayOfMonth || yearlyBase.getDate();
+    document.getElementById('recurrence-yearly-month').value = String(recurrence.yearlyMonth || (yearlyBase.getMonth() + 1));
+    document.getElementById('recurrence-yearly-day').value = recurrence.yearlyDay || yearlyBase.getDate();
     document.getElementById('recurrence-create-on-complete').checked = recurrence.createOnComplete;
     document.getElementById('recurrence-recur-forever').checked = recurrence.recurForever;
     document.getElementById('recurrence-update-status').value = recurrence.updateStatusTo || '';
@@ -1895,6 +2001,8 @@ function collectRecurrenceForm() {
         dayOfMonth: clampInteger(document.getElementById('recurrence-day-of-month').value, baseDate.getDate(), 1, 31),
         ordinal: document.getElementById('recurrence-ordinal').value,
         weekday: document.getElementById('recurrence-weekday').value,
+        yearlyMonth: clampInteger(document.getElementById('recurrence-yearly-month').value, baseDate.getMonth() + 1, 1, 12),
+        yearlyDay: clampInteger(document.getElementById('recurrence-yearly-day').value, baseDate.getDate(), 1, 31),
         createOnComplete: document.getElementById('recurrence-create-on-complete').checked,
         recurForever: document.getElementById('recurrence-recur-forever').checked,
         updateStatusTo: document.getElementById('recurrence-update-status').value || null
@@ -1917,7 +2025,9 @@ function syncRecurrenceEditorVisibility() {
 function openRecurrenceModal() {
     if (!currentEditingTaskId) return;
 
-    populateRecurrenceForm(recurrenceDraft);
+    // Opening the full window means you want a repeat, so the switch starts on.
+    const draft = normalizeRecurrence(recurrenceDraft);
+    populateRecurrenceForm(draft.enabled ? draft : { ...draft, enabled: true });
     document.getElementById('recurrence-modal').classList.remove('hidden');
 }
 
@@ -2476,6 +2586,11 @@ function handleDropdownClicks(e) {
 
         if (field === 'bulk-status') {
             bulkApplySelectedStatus(value);
+            closeDropdown(dropdown);
+            return;
+        }
+        if (field === 'bulk-priority' || field === 'bulk-type') {
+            bulkApplySelectedField(field === 'bulk-priority' ? 'priority' : 'taskType', value);
             closeDropdown(dropdown);
             return;
         }
@@ -3091,6 +3206,49 @@ function bulkApplySelectedStatus(nextStatus) {
     saveData();
     clearBulkSelection();
     refreshView();
+}
+
+function bulkApplySelectedField(field, value) {
+    if (!bulkMode || bulkSelection.size === 0) return;
+    if (field === 'priority' && !PRIORITY_OPTIONS.some(o => o.value === value)) return;
+    if (field === 'taskType' && value !== '' && !getTaskTypeOption(value)) return;
+    if (field !== 'priority' && field !== 'taskType') return;
+
+    appData.tasks.forEach(task => {
+        if (bulkSelection.has(task.id)) {
+            task[field] = value;
+        }
+    });
+
+    saveData();
+    clearBulkSelection();
+    refreshView();
+}
+
+function renderBulkFieldMenus() {
+    const priorityMenu = document.getElementById('bulk-priority-menu');
+    if (priorityMenu) {
+        priorityMenu.innerHTML = PRIORITY_OPTIONS.map(opt => `
+            <div class="dropdown-option" data-value="${escapeHtml(opt.value)}">
+                <span class="dropdown-dot" style="background-color:${getPriorityColor(opt.value)}"></span>
+                <span>${opt.value ? escapeHtml(opt.label) : 'None'}</span>
+            </div>
+        `).join('');
+    }
+    const typeMenu = document.getElementById('bulk-type-menu');
+    if (typeMenu) {
+        typeMenu.innerHTML = TASK_TYPE_OPTIONS.map(opt => `
+            <div class="dropdown-option" data-value="${escapeHtml(opt.value)}">
+                <i class="fa-solid ${opt.icon}" style="width:14px;text-align:center;color:#8f96a3"></i>
+                <span>${escapeHtml(opt.label)}</span>
+            </div>
+        `).join('') + `
+            <div class="dropdown-option" data-value="">
+                <i class="fa-solid fa-xmark" style="width:14px;text-align:center;color:#c1c7d0"></i>
+                <span>None</span>
+            </div>
+        `;
+    }
 }
 
 function openBulkDatePicker() {

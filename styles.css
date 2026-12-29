@@ -1545,6 +1545,32 @@ body.sidebar-resizing {
 
 /* === RECURRENCE DAY SELECTOR === */
 
+.recurrence-quick-row {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+}
+
+.recurrence-quick-row select {
+    flex: 1;
+    min-width: 0;
+}
+
+.recurrence-more-btn {
+    flex: 0 0 auto;
+    width: 40px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    background: #fff;
+    color: #8f96a3;
+    cursor: pointer;
+}
+
+.recurrence-more-btn:hover {
+    border-color: #c7cde0;
+    color: var(--primary);
+}
+
 .recurrence-trigger {
     width: 100%;
     border: 1px solid #ddd;
