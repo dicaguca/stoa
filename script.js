@@ -4046,9 +4046,8 @@ function matchesNoteSearch(note, plain, query) {
     return (note.title || '').toLowerCase().includes(query) || plain.toLowerCase().includes(query);
 }
 
-function renderNoteCard(note, plain) {
+function renderNoteCard(note) {
     const tag = note.folderId ? (appData.folders || []).find(f => f.id === note.folderId) : null;
-    const preview = plain.slice(0, 90);
     const isActive = note.id === activeNoteId ? 'active' : '';
     const editAttrs = notesEditMode
         ? `draggable="true" ondragstart="handleNotesDragStart(event,'${note.id}')" ondragend="handleNotesDragEnd(event)"`
@@ -4066,7 +4065,6 @@ function renderNoteCard(note, plain) {
                     <i class="fa-solid fa-thumbtack"></i>
                 </button>
             </div>
-            ${preview ? `<div class="note-card-preview">${escapeHtml(preview)}</div>` : ''}
             ${tag ? `<span class="note-folder-badge">${escapeHtml(tag.name)}</span>` : ''}
         </div>`;
 }
@@ -4124,7 +4122,7 @@ function renderNotesList() {
         return;
     }
 
-    const cards = list => list.map(({ note, plain }) => renderNoteCard(note, plain)).join('');
+    const cards = list => list.map(({ note, plain }) => renderNoteCard(note)).join('');
     let html = '';
 
     const pinned = entries.filter(e => e.note.pinned);
