@@ -661,11 +661,16 @@
                     <label>Asana project</label>
                     <select id="asana-project-select"></select>
                 </div>
+                <label class="asana-send-existing-row" id="asana-send-existing-row">
+                    <input type="checkbox" id="asana-send-existing">
+                    <span>Also send this list's existing open tasks to Asana <span id="asana-send-existing-count"></span></span>
+                </label>
                 <div id="asana-link-status" class="asana-link-note asana-link-status"></div>
                 <div class="asana-link-note">
                     Your tasks in this project (only the ones assigned to you) show up in this list. Tasks you
                     add to this list after linking are created in Asana, assigned to you. Names, due dates,
                     done and deleting sync both ways every few minutes; if both sides change, Stoa wins.
+                    An open task with the same name in both places is matched up, not copied.
                 </div>
                 <div class="asana-link-note">
                     Status follows the project's sections, if it has them: Importante (Important), Tareas

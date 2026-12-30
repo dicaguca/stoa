@@ -829,6 +829,7 @@ function setupEventListeners() {
     });
     document.getElementById('close-asana-link-btn').addEventListener('click', closeAsanaLinkModal);
     document.getElementById('save-asana-link-btn').addEventListener('click', saveAsanaLink);
+    document.getElementById('asana-project-select').addEventListener('change', syncAsanaSendExistingRow);
     document.getElementById('asana-link-modal').addEventListener('click', (e) => {
         if (e.target.id === 'asana-link-modal') closeAsanaLinkModal();
     });
@@ -4874,6 +4875,7 @@ async function openAsanaLinkModal(listId) {
         .join('');
     select.value = list.asanaProjectGid || '';
     select.disabled = false;
+    syncAsanaSendExistingRow();
 
     if (!info) {
         status.textContent = "The Asana sync isn't set up yet, so there are no projects to choose from.";
@@ -4882,6 +4884,25 @@ async function openAsanaLinkModal(listId) {
     } else if (info.account) {
         status.textContent = `Connected to Asana as ${info.account}.`;
     }
+}
+
+// Open tasks in the list that aren't linked to Asana yet.
+function getUnsentAsanaTasks(list) {
+    return appData.tasks.filter(t => t.listId === list.id && t.status !== 'Done' && !t.asanaGid);
+}
+
+function syncAsanaSendExistingRow() {
+    const list = appData.lists.find(l => l.id === asanaLinkListId);
+    const select = document.getElementById('asana-project-select');
+    const row = document.getElementById('asana-send-existing-row');
+    const box = document.getElementById('asana-send-existing');
+    if (!list || !row) return;
+    const unsent = getUnsentAsanaTasks(list).length;
+    const linkingNew = select.value && select.value !== (list.asanaProjectGid || '');
+    row.classList.toggle('hidden', !select.value || unsent === 0);
+    document.getElementById('asana-send-existing-count').textContent = `(${unsent})`;
+    // On by default when linking; for a list that's already linked, you tick it.
+    box.checked = !!linkingNew;
 }
 
 function closeAsanaLinkModal() {
@@ -4904,12 +4925,19 @@ async function saveAsanaLink() {
         return;
     }
 
-    if (gid !== (list.asanaProjectGid || '')) {
+    const sendExisting = !!gid && document.getElementById('asana-send-existing').checked
+        && !document.getElementById('asana-send-existing-row').classList.contains('hidden');
+    if (gid !== (list.asanaProjectGid || '') || sendExisting) {
+        if (gid !== (list.asanaProjectGid || '')) delete list.asanaSendExistingAt;
         if (gid) {
-            list.asanaProjectGid = gid;
-            list.asanaProjectName = select.options[select.selectedIndex]?.text || '';
-            // Only tasks added after this moment are sent to Asana.
-            list.asanaLinkedAt = new Date().toISOString();
+            if (gid !== list.asanaProjectGid) {
+                list.asanaProjectGid = gid;
+                list.asanaProjectName = select.options[select.selectedIndex]?.text || '';
+                // Tasks added after this moment are sent to Asana.
+                list.asanaLinkedAt = new Date().toISOString();
+            }
+            // ...and with the box ticked, the open tasks already in the list too.
+            if (sendExisting) list.asanaSendExistingAt = new Date().toISOString();
         } else {
             delete list.asanaProjectGid;
             delete list.asanaProjectName;
