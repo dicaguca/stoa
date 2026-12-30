@@ -2353,17 +2353,6 @@ body.sidebar-resizing {
     transform: none;
 }
 
-.note-folder-badge {
-    display: inline-block;
-    margin-top: 3px;
-    font-size: 10px;
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: rgba(123, 104, 238, 0.1);
-    color: var(--primary);
-    font-weight: 600;
-}
-
 .notes-editor-panel {
     flex: 1;
     display: flex;
@@ -2426,12 +2415,12 @@ body.sidebar-resizing {
 .note-folder-btn {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     border: 1px solid var(--border);
     background: white;
-    border-radius: 5px;
-    padding: 3px 8px;
-    font-size: 11px;
+    border-radius: 6px;
+    padding: 5px 11px;
+    font-size: 12.5px;
     font-family: 'Nunito', sans-serif;
     color: #888;
     cursor: pointer;

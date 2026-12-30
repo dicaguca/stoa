@@ -4047,7 +4047,6 @@ function matchesNoteSearch(note, plain, query) {
 }
 
 function renderNoteCard(note) {
-    const tag = note.folderId ? (appData.folders || []).find(f => f.id === note.folderId) : null;
     const isActive = note.id === activeNoteId ? 'active' : '';
     const editAttrs = notesEditMode
         ? `draggable="true" ondragstart="handleNotesDragStart(event,'${note.id}')" ondragend="handleNotesDragEnd(event)"`
@@ -4065,7 +4064,6 @@ function renderNoteCard(note) {
                     <i class="fa-solid fa-thumbtack"></i>
                 </button>
             </div>
-            ${tag ? `<span class="note-folder-badge">${escapeHtml(tag.name)}</span>` : ''}
         </div>`;
 }
 
