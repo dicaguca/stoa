@@ -824,6 +824,14 @@ function setupEventListeners() {
     // Custom dropdowns for right-click menu
     document.getElementById('rename-option').addEventListener('click', renameItem);
     document.getElementById('delete-option').addEventListener('click', deleteItem);
+    document.getElementById('asana-link-option').addEventListener('click', () => {
+        if (contextMenuTarget.type === 'list') openAsanaLinkModal(contextMenuTarget.id);
+    });
+    document.getElementById('close-asana-link-btn').addEventListener('click', closeAsanaLinkModal);
+    document.getElementById('save-asana-link-btn').addEventListener('click', saveAsanaLink);
+    document.getElementById('asana-link-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'asana-link-modal') closeAsanaLinkModal();
+    });
 
     // Restoration of the Move logic
     document.getElementById('move-option').addEventListener('click', () => {
@@ -1438,6 +1446,8 @@ function toggleTaskComplete(taskId) {
                 isExpanded: false,
                 carriedFrom: undefined,
                 carriedTo: undefined,
+                // A linked task's next copy becomes a new Asana task (see the Asana sync).
+                asanaGid: undefined,
                 recurrence: task.recurrence.recurForever
                     ? cloneRecurrence(task.recurrence)
                     : createDefaultRecurrence()
@@ -2684,7 +2694,9 @@ function generateListHtml(list) {
              ondragleave="handleSidebarDragLeave(event)"
              ondrop="handleSidebarDrop(event, 'list', '${list.id}')">
             <div style="display: flex; align-items: center; gap: 10px;">
-                <i class="fa-solid fa-list-ul"></i> <span>${list.name}</span>
+                <i class="fa-solid fa-list-ul"></i> <span>${list.name}</span>${list.asanaProjectGid
+                    ? `<i class="fa-solid fa-arrows-rotate list-asana-icon" title="Synced with Asana: ${escapeHtml(list.asanaProjectName || 'project')}"></i>`
+                    : ''}
             </div>
         </div>
     `;
@@ -2949,7 +2961,9 @@ function createTaskRow(task) {
             ${renderStatusDropdown(task)}
 
             <span class="task-text" onclick="editTaskText('${task.id}')">
-                <span class="task-title">${escapeHtml(task.text)}</span>
+                <span class="task-title">${escapeHtml(task.text)}</span>${task.asanaGid
+                    ? '<i class="fa-solid fa-arrows-rotate task-asana-icon" title="Synced with Asana"></i>'
+                    : ''}
                 ${taskMetaHtml}
             </span>
 
@@ -3683,6 +3697,9 @@ function isValidDueDate(value) {
 function applyTaskFieldChanges(task, changes) {
     if (typeof changes.text === 'string' && changes.text.trim()) task.text = changes.text.trim();
     if (typeof changes.dueDate === 'string' && isValidDueDate(changes.dueDate)) task.dueDate = changes.dueDate;
+    // The Asana sync can clear a due date and link a task to its Asana task.
+    if (changes.clearDueDate === true) task.dueDate = '';
+    if (typeof changes.asanaGid === 'string' && /^\d{1,30}$/.test(changes.asanaGid)) task.asanaGid = changes.asanaGid;
     if (typeof changes.priority === 'string' && PRIORITY_OPTIONS.some(o => o.value === changes.priority)) task.priority = changes.priority;
     if (typeof changes.status === 'string' && STATUS_VALUES.includes(changes.status) && changes.status !== 'Done') task.status = changes.status;
     if (typeof changes.taskType === 'string') task.taskType = normalizeTaskType(changes.taskType);
@@ -3714,6 +3731,16 @@ function applyConnectorEvent(event) {
         applyTaskFieldChanges(task, changes);
         // Completing goes through toggleTaskComplete so recurring tasks roll forward.
         if (changes.status === 'Done' && task.status !== 'Done') toggleTaskComplete(task.id);
+        return true;
+    }
+    if (event.type === 'deleteTask') {
+        // Only the Asana sync sends this (a task deleted in Asana). Like deleting in
+        // Stoa, it goes to the Trash, where it can be restored for 30 days.
+        const task = appData.tasks.find(x => x.id === event.taskId);
+        if (!task) return false;
+        trashItem('task', task);
+        appData.tasks = appData.tasks.filter(t => t.id !== task.id);
+        if (bulkSelection && bulkSelection.has(task.id)) bulkSelection.delete(task.id);
         return true;
     }
     if (event.type === 'setTaskNotes') {
@@ -3792,7 +3819,7 @@ function applyConnectorEvent(event) {
     return false;
 }
 
-const CONNECTOR_EVENT_TYPES = new Set(['createTask', 'updateTask', 'setTaskNotes', 'addSubtasks', 'addTaskLinks', 'createNote', 'appendToNote']);
+const CONNECTOR_EVENT_TYPES = new Set(['createTask', 'updateTask', 'deleteTask', 'setTaskNotes', 'addSubtasks', 'addTaskLinks', 'createNote', 'appendToNote']);
 
 // Returns how many events actually changed something.
 function applyStruEvents(events) {
@@ -4788,11 +4815,14 @@ function handleContextMenu(e, type, id) {
     const menu = document.getElementById('context-menu');
     const moveOption = document.getElementById('move-option');
 
-    // Only show "Move to Folder" if we right-clicked a LIST
+    // Only show "Move to Folder" and "Link to Asana" if we right-clicked a LIST
+    const asanaOption = document.getElementById('asana-link-option');
     if (type === 'list') {
         moveOption.style.display = 'flex';
+        asanaOption.style.display = 'flex';
     } else {
         moveOption.style.display = 'none';
+        asanaOption.style.display = 'none';
     }
 
     menu.classList.remove('hidden');
@@ -4800,6 +4830,96 @@ function handleContextMenu(e, type, id) {
     menu.style.left = `${e.clientX}px`;
 
     document.addEventListener('click', () => menu.classList.add('hidden'), { once: true });
+}
+
+// --- ASANA LINK ---
+// A list can be linked to one Asana project. The sync itself runs in a separate
+// Cloudflare Worker (sadhanas/stoa-asana-sync) every few minutes: it reads the
+// lists' asanaProjectGid, and sends its changes through the same event queue as
+// the Stoa connector. It also publishes the Asana projects under this key.
+const ASANA_PROJECTS_KEY = 'asana-projects';
+let asanaLinkListId = null;
+
+async function openAsanaLinkModal(listId) {
+    const list = appData.lists.find(l => l.id === listId);
+    if (!list) return;
+    asanaLinkListId = listId;
+
+    const select = document.getElementById('asana-project-select');
+    const status = document.getElementById('asana-link-status');
+    document.getElementById('asana-link-title').textContent = `Link "${list.name}" to Asana`;
+    select.innerHTML = '<option value="">Loading projects…</option>';
+    select.disabled = true;
+    status.textContent = '';
+    document.getElementById('asana-link-modal').classList.remove('hidden');
+
+    let info = null;
+    try {
+        const res = await sadhanasApiFetch(getCloudStorageUrl(ASANA_PROJECTS_KEY));
+        if (res.ok) info = await res.json();
+    } catch (error) {
+        console.warn('[Stoa] Could not load Asana projects:', error);
+    }
+    if (asanaLinkListId !== listId) return;
+
+    const projects = Array.isArray(info?.projects) ? info.projects : [];
+    const showWorkspace = new Set(projects.map(p => p.workspace)).size > 1;
+    const options = [['', 'Not linked']];
+    projects.forEach(p => options.push([String(p.gid), showWorkspace ? `${p.name} (${p.workspace})` : p.name]));
+    if (list.asanaProjectGid && !projects.some(p => String(p.gid) === list.asanaProjectGid)) {
+        options.push([list.asanaProjectGid, list.asanaProjectName || 'Linked project']);
+    }
+    select.innerHTML = options
+        .map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`)
+        .join('');
+    select.value = list.asanaProjectGid || '';
+    select.disabled = false;
+
+    if (!info) {
+        status.textContent = "The Asana sync isn't set up yet, so there are no projects to choose from.";
+    } else if (info.error) {
+        status.textContent = `The Asana sync has a problem: ${info.error}`;
+    } else if (info.account) {
+        status.textContent = `Connected to Asana as ${info.account}.`;
+    }
+}
+
+function closeAsanaLinkModal() {
+    document.getElementById('asana-link-modal').classList.add('hidden');
+    asanaLinkListId = null;
+}
+
+async function saveAsanaLink() {
+    const list = appData.lists.find(l => l.id === asanaLinkListId);
+    if (!list) return closeAsanaLinkModal();
+    const select = document.getElementById('asana-project-select');
+    const gid = select.disabled ? (list.asanaProjectGid || '') : select.value;
+
+    const other = gid && appData.lists.find(l => l.id !== list.id && l.asanaProjectGid === gid);
+    if (other) {
+        await showAlertModal({
+            title: 'Already Linked',
+            message: `"${other.name}" is already linked to that Asana project. A project can be linked to one list.`
+        });
+        return;
+    }
+
+    if (gid !== (list.asanaProjectGid || '')) {
+        if (gid) {
+            list.asanaProjectGid = gid;
+            list.asanaProjectName = select.options[select.selectedIndex]?.text || '';
+            // Only tasks added after this moment are sent to Asana.
+            list.asanaLinkedAt = new Date().toISOString();
+        } else {
+            delete list.asanaProjectGid;
+            delete list.asanaProjectName;
+            delete list.asanaLinkedAt;
+        }
+        saveData();
+        renderLists();
+        refreshView();
+    }
+    closeAsanaLinkModal();
 }
 
 async function renameItem() {

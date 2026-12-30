@@ -2930,6 +2930,40 @@ body.bulk-mode-on .task-item {
 }
 
 /* "↻ from Dec 24" next to the date of a carried-over task */
+.task-asana-icon {
+    margin-left: 6px;
+    font-size: 0.7rem;
+    color: #f06a6a;
+    opacity: 0.8;
+}
+
+.list-asana-icon {
+    margin-left: auto;
+    font-size: 0.7rem;
+    color: #f06a6a;
+    opacity: 0.8;
+}
+
+.asana-link-modal-content {
+    max-width: 460px;
+}
+
+.asana-link-note {
+    font-size: 13px;
+    color: #6b7280;
+    line-height: 1.45;
+    margin-top: 10px;
+}
+
+.asana-link-status:empty {
+    display: none;
+}
+
+.asana-link-status {
+    color: #4a5260;
+    font-weight: 600;
+}
+
 .carried-hint {
     display: block;
     font-size: 0.72rem;

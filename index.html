@@ -640,8 +640,41 @@
         <div class="context-menu-item" id="move-option">
             <i class="fa-solid fa-folder-tree"></i> Move to Folder
         </div>
+        <div class="context-menu-item" id="asana-link-option">
+            <i class="fa-solid fa-arrows-rotate"></i> Link to Asana
+        </div>
         <div class="context-menu-item delete-danger" id="delete-option">
             <i class="fa-solid fa-trash"></i> Delete
+        </div>
+    </div>
+
+    <div id="asana-link-modal" class="modal-overlay hidden">
+        <div class="modal-content asana-link-modal-content">
+            <div class="modal-header">
+                <h3 id="asana-link-title" style="font-size: 1.1rem; font-weight: 600;">Link to Asana</h3>
+                <button id="close-asana-link-btn" style="border:none;background:none;cursor:pointer;color:#999;">
+                    <i class="fa-solid fa-times fa-lg"></i>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Asana project</label>
+                    <select id="asana-project-select"></select>
+                </div>
+                <div id="asana-link-status" class="asana-link-note asana-link-status"></div>
+                <div class="asana-link-note">
+                    Your tasks in this project (only the ones assigned to you) show up in this list. Tasks you
+                    add to this list after linking are created in Asana, assigned to you. Names, due dates,
+                    done and deleting sync both ways every few minutes; if both sides change, Stoa wins.
+                </div>
+                <div class="asana-link-note">
+                    Status follows the project's sections, if it has them: Importante (Important), Tareas
+                    (Active, Structure, Conservation), Inactivas (Inactive) and Completadas (done).
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button id="save-asana-link-btn" class="btn-primary">Save</button>
+            </div>
         </div>
     </div>
 
