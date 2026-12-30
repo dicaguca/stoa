@@ -2174,12 +2174,30 @@ body.sidebar-resizing {
 }
 
 .note-card {
-    padding: 7px 12px;
+    padding: 5px 10px;
     border-radius: 6px;
     cursor: pointer;
-    margin-bottom: 4px;
+    margin-bottom: 1px;
     border: 1px solid transparent;
     transition: background 0.15s;
+}
+
+/* Notes sit indented under their folder heading, in line with its name */
+.note-section .note-card {
+    position: relative;
+    margin-left: 22px;
+}
+
+/* A faint line down the left of each group of notes, like a tree */
+.note-section .note-card::before {
+    content: '';
+    position: absolute;
+    left: -10px;
+    top: -1px;
+    bottom: -2px;
+    width: 1px;
+    background: #e1e3e8;
+    pointer-events: none;
 }
 
 .note-card:hover {
@@ -2193,8 +2211,8 @@ body.sidebar-resizing {
 
 .note-card-title {
     font-size: 13px;
-    font-weight: 600;
-    color: #2a2e34;
+    font-weight: 400;
+    color: #3a3f47;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
