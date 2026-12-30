@@ -787,6 +787,9 @@ function setupEventListeners() {
     document.getElementById('recurrence-modal').addEventListener('click', (e) => {
         if (e.target.id === 'recurrence-modal') closeRecurrenceModal();
     });
+    document.getElementById('modal-status').addEventListener('change', (e) => {
+        if (e.target.value === 'Conservation') document.getElementById('modal-task-type').value = 'CBF';
+    });
     document.getElementById('recurrence-enabled').addEventListener('change', syncRecurrenceEditorVisibility);
     document.getElementById('recurrence-unit').addEventListener('change', syncRecurrenceEditorVisibility);
     document.getElementById('recurrence-monthly-mode').addEventListener('change', syncRecurrenceEditorVisibility);
@@ -1454,6 +1457,7 @@ function toggleTaskComplete(taskId) {
                     : createDefaultRecurrence()
             });
 
+            applyStatusTypeRule(nextTask, previousStatus);
             appData.tasks.push(nextTask);
         }
     }
@@ -1464,10 +1468,18 @@ function toggleTaskComplete(taskId) {
 }
 
 
+// A task that moves to the Conservation status becomes a CBF task. Only on the
+// move itself, so a Conservation task can still be given another type after.
+function applyStatusTypeRule(task, previousStatus) {
+    if (task.status === 'Conservation' && previousStatus !== 'Conservation') task.taskType = 'CBF';
+}
+
 function updateTaskProperty(taskId, property, value) {
     const task = appData.tasks.find(t => t.id === taskId);
     if (task) {
+        const previousStatus = task.status;
         task[property] = value;
+        if (property === 'status') applyStatusTypeRule(task, previousStatus);
         saveData();
         refreshView();
     }
@@ -3214,7 +3226,9 @@ function bulkApplySelectedStatus(nextStatus) {
 
     appData.tasks.forEach(task => {
         if (bulkSelection.has(task.id)) {
+            const previousStatus = task.status;
             task.status = nextStatus;
+            applyStatusTypeRule(task, previousStatus);
         }
     });
 
@@ -3702,7 +3716,11 @@ function applyTaskFieldChanges(task, changes) {
     if (changes.clearDueDate === true) task.dueDate = '';
     if (typeof changes.asanaGid === 'string' && /^\d{1,30}$/.test(changes.asanaGid)) task.asanaGid = changes.asanaGid;
     if (typeof changes.priority === 'string' && PRIORITY_OPTIONS.some(o => o.value === changes.priority)) task.priority = changes.priority;
-    if (typeof changes.status === 'string' && STATUS_VALUES.includes(changes.status) && changes.status !== 'Done') task.status = changes.status;
+    if (typeof changes.status === 'string' && STATUS_VALUES.includes(changes.status) && changes.status !== 'Done') {
+        const previousStatus = task.status;
+        task.status = changes.status;
+        applyStatusTypeRule(task, previousStatus);
+    }
     if (typeof changes.taskType === 'string') task.taskType = normalizeTaskType(changes.taskType);
     if (typeof changes.timeEstimate === 'string') task.timeEstimate = changes.timeEstimate.trim();
     if (typeof changes.listId === 'string' && appData.lists.some(l => l.id === changes.listId)) task.listId = changes.listId;
